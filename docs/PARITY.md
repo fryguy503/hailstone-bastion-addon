@@ -18,6 +18,7 @@ integration was reference material; the standalone addon does not link it or req
   exceptions. The map-local Filters control mirrors the DLL's
   independent NPC, merchant, other-player, corpse and raid-name preferences. Group members are on
   by default, with a new explicit display-only opt-out; self and group Find/navigation remain available.
+  On compatible clients, hovering a visible NPC dot in the Modern or Gamepad zone map shows its name with Labels off.
   Explicit category switches also hide GM markers, so the controls remain meaningful while GM
   eligibility and range exceptions apply only to enabled categories. These display preferences do not
   change the player's saved stock group-map setting for other servers.

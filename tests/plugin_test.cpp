@@ -87,7 +87,7 @@ int main() { try {
           "corpse aliases rewrote oversized or multiline input");
     check(hooks->map_policy(&policy)==1&&policy.flags==policy_flags&&
           policy.npc_find_mode==HAILSTONE_NPC_FIND_SERVER_ONLY&&policy.actor_guides==HAILSTONE_MAP_ACTOR_GUIDES&&
-          policy.size==sizeof(policy)&&std::string(policy.name)=="Bastion",
+          policy.npc_hover_labels==HAILSTONE_MAP_NPC_HOVER_LABELS&&policy.size==sizeof(policy)&&std::string(policy.name)=="Bastion",
           "selected peer did not publish its authoritative map presentation policy");
     policy.size=offsetof(HailstoneMapPolicy,actor_guides);
     policy.actor_guides=37;
@@ -169,14 +169,19 @@ int main() { try {
     static_assert(offsetof(HailstoneMapPolicy,context)==80);
     static_assert(offsetof(HailstoneMapPolicy,npc_find_mode)==88);
     static_assert(offsetof(HailstoneMapPolicy,actor_guides)==96);
-    static_assert(sizeof(HailstoneMapPolicy)==104);
+    static_assert(offsetof(HailstoneMapPolicy,npc_hover_labels)==104);
+    static_assert(sizeof(HailstoneMapPolicy)==112);
     struct PolicyReaderCase {
         const char* name;
         decltype(h.api.get_map_policy) reader;
         bool accepted;
     };
     const PolicyReaderCase reader_cases[]={
-        {"full 104-byte map policy",policy_reader,true},
+        {"full 112-byte map policy",policy_reader,true},
+        {"legacy 104-byte policy with host context",[](void*,HailstoneMapPolicy* out) -> int {
+            if (!legacy_map_policy_read(out,offsetof(HailstoneMapPolicy,npc_hover_labels))) return 0;
+            out->context=91;return 1;
+        },true},
         {"legacy 96-byte policy with host context",[](void*,HailstoneMapPolicy* out) -> int {
             if (!legacy_map_policy_read(out,offsetof(HailstoneMapPolicy,actor_guides))) return 0;
             out->context=91;return 1;
