@@ -667,11 +667,13 @@ typedef struct HailstoneMerchantSellContext {
 } HailstoneMerchantSellContext;
 
 /* How a spawn shows on the game's maps (HailstoneHooks.map_spawn). */
+#define HAILSTONE_MAP_SPAWN_HOVER_LABEL 1u
 typedef struct HailstoneMapSpawn {
     uint32_t size;
     uint32_t color; /* 0xRRGGBB */
     int32_t layer;  /* the map's layer 0..3: its layer switches hide it */
     char label[64]; /* shown as the map shows its labels; "" the dot alone */
+    uint32_t flags; /* optional. HAILSTONE_MAP_SPAWN_HOVER_LABEL shows label on hover with Labels off */
 } HailstoneMapSpawn;
 
 /* Optional map presentation ownership. No provider/zero flags keeps stock behavior.
@@ -682,7 +684,6 @@ typedef struct HailstoneMapSpawn {
 #define HAILSTONE_MAP_POLICY_DISABLE_NPC_FIND 4u
 #define HAILSTONE_NPC_FIND_SERVER_ONLY 1u
 #define HAILSTONE_MAP_ACTOR_GUIDES 1u
-#define HAILSTONE_MAP_NPC_HOVER_LABELS 1u
 typedef struct HailstoneMapPolicy {
     uint32_t size;
     uint32_t flags;
@@ -698,9 +699,6 @@ typedef struct HailstoneMapPolicy {
     /* HAILSTONE_MAP_ACTOR_GUIDES allows visual paths to the current target and local Bazaar traders.
      * It grants no discovery or movement. Only write when the caller supplies the 104-byte record. */
     uint64_t actor_guides;
-    /* HAILSTONE_MAP_NPC_HOVER_LABELS shows the name of a hovered living NPC mark in zone maps with labels off.
-     * Only the CUSTOM_SPAWNS owner can request it. Only write when the caller supplies the 112-byte record. */
-    uint64_t npc_hover_labels;
 } HailstoneMapPolicy;
 
 typedef struct HailstoneSpell {

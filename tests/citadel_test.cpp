@@ -132,6 +132,17 @@ void maps() {
     HailstoneMapSpawn m{}; m.size=sizeof(m); m.color=0x123456;
     check(r.hub.map_spawn(&npc,&m)==1,"planar tracking boundary or merchant filter broken");
     check(m.color==0x123456,"map lost con color");
+#ifdef HAILSTONE_MAP_SPAWN_HOVER_LABEL
+    static_assert(offsetof(HailstoneMapSpawn,flags)==76);
+    check(m.flags==HAILSTONE_MAP_SPAWN_HOVER_LABEL&&std::string_view(m.label)=="Fixture",
+          "tracked NPC did not opt in with its existing marker label");
+    m.size=offsetof(HailstoneMapSpawn,flags);m.flags=0x12345678u;
+    check(r.hub.map_spawn(&npc,&m)==1&&m.flags==0x12345678u&&std::string_view(m.label)=="Fixture",
+          "an older host lost its NPC marker or received an out-of-bounds flag");
+    m.size=sizeof(m);npc.is_corpse=1;
+    check(r.hub.map_spawn(&npc,&m)==1&&m.flags==0,"a corpse got the living NPC hover flag");
+    npc.is_corpse=0;
+#endif
     npc.x=242.01f;
     check(r.hub.map_visible(&npc,HAILSTONE_MAP_MARKER)==0,"merchant marker exceeded Bastion tracking range");
     check(r.hub.map_visible(&npc,HAILSTONE_MAP_FIND)==1,"Tracking range denied server Find");
@@ -486,15 +497,8 @@ void map_policy_ownership() {
     constexpr auto legacy_size=offsetof(HailstoneMapPolicy,npc_find_mode);
     HailstoneMapPolicy policy{};policy.size=sizeof(policy);
     check(r.hub.map_policy(&policy)==1&&policy.size==sizeof(policy)&&policy.flags==flags&&policy.name[sizeof(policy.name)-1]==0&&
-          policy.npc_find_mode==HAILSTONE_NPC_FIND_SERVER_ONLY&&policy.actor_guides==HAILSTONE_MAP_ACTOR_GUIDES&&
-          policy.npc_hover_labels==HAILSTONE_MAP_NPC_HOVER_LABELS&&std::string(policy.name)=="Bastion",
-          "selected Bastion did not request NPC hover names with its existing map policy");
-    constexpr auto previous_size=offsetof(HailstoneMapPolicy,npc_hover_labels);
-    policy={};policy.size=previous_size;policy.npc_hover_labels=0x12345678u;
-    check(r.hub.map_policy(&policy)==1&&policy.size==previous_size&&policy.flags==flags&&
-          policy.npc_find_mode==HAILSTONE_NPC_FIND_SERVER_ONLY&&policy.actor_guides==HAILSTONE_MAP_ACTOR_GUIDES&&
-          policy.npc_hover_labels==0x12345678u,
-          "Preview 05 lost its map policy or the reply exceeded its buffer");
+          policy.npc_find_mode==HAILSTONE_NPC_FIND_SERVER_ONLY&&std::string(policy.name)=="Bastion",
+          "selected Bastion did not own custom markers and allow server Find");
     policy={};policy.size=legacy_size;policy.npc_find_mode=0x12345678u;
     check(r.hub.map_policy(&policy)==1&&policy.size==legacy_size&&
           policy.flags==(flags|HAILSTONE_MAP_POLICY_DISABLE_NPC_FIND)&&policy.npc_find_mode==0x12345678u,

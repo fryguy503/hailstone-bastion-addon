@@ -2,7 +2,7 @@
 
 ## 0.1.0-preview.22
 
-- Hover over a tracked NPC dot on the Modern or Gamepad zone map to see its name with Labels off. This requires Hailstone Bastion Preview 06 or a client with NPC hover labels support.
+- Hover over a tracked NPC dot on the Modern or Gamepad zone map to see its name with Labels off. This requires a Hailstone client with map marker hover labels support.
 
 ## 0.1.0-preview.21
 

@@ -137,20 +137,16 @@ float CitadelHub::tracking_range() const {
 int CitadelHub::map_policy(HailstoneMapPolicy* out) const {
     constexpr auto legacy_size=offsetof(HailstoneMapPolicy,npc_find_mode);
     constexpr auto server_find_size=offsetof(HailstoneMapPolicy,actor_guides);
-    constexpr auto actor_guides_size=offsetof(HailstoneMapPolicy,npc_hover_labels);
     if (!selected_ || !out || out->size<legacy_size) return 0;
     const bool server_find=out->size>=server_find_size;
-    const bool actor_guides=out->size>=actor_guides_size;
-    const bool npc_hover_labels=out->size>=sizeof(*out);
+    const bool actor_guides=out->size>=sizeof(*out);
     HailstoneMapPolicy policy{};
-    policy.size=static_cast<std::uint32_t>(npc_hover_labels ? sizeof(policy) : actor_guides ? actor_guides_size :
-        server_find ? server_find_size : legacy_size);
+    policy.size=static_cast<std::uint32_t>(actor_guides ? sizeof(policy) : server_find ? server_find_size : legacy_size);
     policy.revision=map_revision_;
     policy.flags=HAILSTONE_MAP_POLICY_CUSTOM_SPAWNS|HAILSTONE_MAP_POLICY_HIDE_STOCK_NPCS;
     if (server_find) policy.npc_find_mode=HAILSTONE_NPC_FIND_SERVER_ONLY;
     else policy.flags|=HAILSTONE_MAP_POLICY_DISABLE_NPC_FIND;
     if (actor_guides) policy.actor_guides=HAILSTONE_MAP_ACTOR_GUIDES;
-    if (npc_hover_labels) policy.npc_hover_labels=HAILSTONE_MAP_NPC_HOVER_LABELS;
     std::memcpy(policy.name,"Bastion",8);
     std::memcpy(out,&policy,policy.size);
     return 1;
@@ -193,8 +189,9 @@ int CitadelHub::map_visible(const HailstoneSpawn* actor,std::uint32_t purpose) c
     return 1;
 }
 int CitadelHub::map_spawn(const HailstoneSpawn* actor,HailstoneMapSpawn* out) {
+    constexpr auto legacy_size=offsetof(HailstoneMapSpawn,label)+sizeof(HailstoneMapSpawn::label);
     if (!selected_ || !in_game_ || !actor || !out || actor->size < offsetof(HailstoneSpawn,incarnation) + sizeof(actor->incarnation) ||
-        out->size < sizeof(*out) || !actor->incarnation || !HAILSTONE_HOST_HAS(host_,get_player)) return 0;
+        out->size < legacy_size || !actor->incarnation || !HAILSTONE_HOST_HAS(host_,get_player)) return 0;
     HailstonePlayer player{}; player.size = sizeof(player);
     if (!host_->get_player(host_->host,&player) || !player.in_zone) { retire_map_raid(); return 0; }
     if (map_visible(actor,HAILSTONE_MAP_MARKER)!=1) return 0;
@@ -204,6 +201,10 @@ int CitadelHub::map_spawn(const HailstoneSpawn* actor,HailstoneMapSpawn* out) {
     const bool raid=!actor->is_npc && !actor->is_corpse && settings_.get("map_raid") && map_raid_member(*actor,player,me);
     if (!selected_ || !in_game_ || generation!=map_raid_generation_) return 0;
     out->layer = 0;
+#ifdef HAILSTONE_MAP_SPAWN_HOVER_LABEL
+    if (out->size >= offsetof(HailstoneMapSpawn,flags)+sizeof(out->flags))
+        out->flags = actor->is_npc && !actor->is_corpse ? HAILSTONE_MAP_SPAWN_HOVER_LABEL : 0;
+#endif
     if (raid) out->color=0x80ecb0;
     if (!me.is_gm && !actor->is_npc && !actor->is_corpse && !actor->in_group && !raid) { out->label[0]=0; return 1; }
     const auto name = services::bounded(actor->display_name).empty() ? services::bounded(actor->name) : services::bounded(actor->display_name);
