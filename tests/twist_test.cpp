@@ -24,7 +24,8 @@ struct Rig:Host {
     std::uint32_t permissions=UINT32_MAX,cls=8,mask=1u<<7,casting=0,level=60;
     std::uint64_t context=71;
     unsigned reads=0,directory_reads=0;
-    bool dead=false,stunned=false,feigning=false,bar=false,ready=true,raw_fields=true,window_known=true,tlo_collision=false;
+    bool dead=false,stunned=false,feigning=false,bar=false,ready=true,raw_fields=true,tlo_collision=false;
+    bool cast_time_known=true,window_known=true,window_tracks_song=false;
     int stand=100;
     std::function<void()> after_stop,during_player;
     Rig(std::filesystem::path reuse={}) {
@@ -71,7 +72,9 @@ struct Rig:Host {
             if(text=="${Me.Dead}")result=boolean(r.dead);
             else if(text=="${Me.Stunned}")result=boolean(r.stunned);
             else if(text=="${Me.Feigning}")result=boolean(r.feigning);
-            else if(text=="${Window[CastingWindow].Open}"&&r.window_known)result=boolean(r.bar);
+            else if(text=="${Me.CastTimeLeft}"&&r.cast_time_known)result=r.bar?"3000":"0";
+            else if(text=="${Window[CastingWindow].Open}"&&r.window_known)
+                result=boolean(r.bar||(r.window_tracks_song&&r.casting!=0));
             else if(text.starts_with("${Me.SpellReady["))result=boolean(r.ready&&!r.bar&&!r.casting);
             else if(text.starts_with("${Spell[")&&r.raw_fields) {
                 for(const auto& [gem,song]:r.spells) {
@@ -190,9 +193,26 @@ void cast_safety_and_chat_retries() {
     r.command("/twist start");r.stand=100;r.dead=true;r.addon.pulse();check(!r.addon.running(),"dead/hover character kept twisting");
     Rig old;old.raw_fields=false;old.command("/twist 1 2");old.addon.pulse();
     check(old.commands.empty()&&!old.addon.running()&&old.addon.error().find("update Hailstone")!=std::string::npos,"missing raw spell fields silently guessed duration or cast");
-    Rig windows;windows.window_known=false;windows.command("/twist 1");windows.addon.pulse();
-    check(windows.commands.empty()&&!windows.addon.running(),"missing casting window observation was treated as safe");
+    Rig legacy;legacy.cast_time_known=false;legacy.bar=true;legacy.command("/twist 1 2");legacy.addon.pulse();
+    check(legacy.commands.empty()&&legacy.addon.running(),"legacy casting window failed to protect an active cast");
+    legacy.advance(100);legacy.advance();
+    check(legacy.casts()==2&&legacy.last_cast()==2,"legacy casting window failed to advance twist");
+    Rig missing_cast;missing_cast.cast_time_known=missing_cast.window_known=false;
+    missing_cast.command("/twist 1");missing_cast.addon.pulse();
+    check(missing_cast.commands.empty()&&!missing_cast.addon.running(),"missing casting observations were treated as safe");
     Rig missing;missing.spells.erase(1);missing.command("/twist 1");missing.addon.pulse();check(!missing.addon.running()&&missing.commands.empty(),"empty gem cast instead of suspending");
+}
+void sustained_bard_song_handoff() {
+    Rig r;r.window_tracks_song=true;
+    r.command("/twist 1 2 3 4");r.addon.pulse();
+    check(r.casts()==1&&r.addon.current()==1&&r.addon.next()==2,"four-song rotation failed to start");
+    r.bar=true;r.now+=3300;r.addon.pulse();
+    check(r.casts()==1&&r.commands.size()==2,"twist stopped a song during its cast timer");
+    r.advance(100);
+    check(r.casts()==2&&r.last_cast()==2&&r.commands.at(2)=="/stopsong",
+          "a sustained song prevented twist from stopping it and casting gem 2");
+    r.advance();check(r.casts()==3&&r.last_cast()==3,"twist stalled before gem 3");
+    r.advance();check(r.casts()==4&&r.last_cast()==4,"twist stalled before gem 4");
 }
 void lifecycle_permissions_and_manual_control() {
     for(const auto* line:{"/cast 2","/melody 3 4","/stopsong","/stopcast"}) {
@@ -261,6 +281,7 @@ void lifecycle_status_belongs_to_the_current_character() {
 } // namespace
 int main() {try {
     formulas();ordered_rotation_and_idle_cost();duration_recast_hold_and_once();cast_safety_and_chat_retries();
+    sustained_bard_song_handoff();
     lifecycle_permissions_and_manual_control();settings_tlo_and_paint_are_passive();lifecycle_status_belongs_to_the_current_character();
     std::cout<<checks<<" twist checks passed\n";return 0;
 }catch(const std::exception& e){std::cerr<<"Twist after "<<checks<<" checks: "<<e.what()<<'\n';return 1;}}

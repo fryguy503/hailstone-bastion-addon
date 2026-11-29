@@ -1,5 +1,10 @@
 # Changes
 
+## 0.1.0-preview.24
+
+- Fix `/twist` stalling after the first Bard song on Hailstone 0.7.4-bastion.8.
+  The rotation waits for the cast timer, then stops the sustained song and advances to the next gem.
+
 ## 0.1.0-preview.23
 
 - Draw terrain-clamped encounter warnings through Hailstone's native ground decal pass when available.

@@ -97,6 +97,12 @@ std::optional<std::uint64_t> Adapter::number(std::string_view expression) const 
     std::uint64_t n=0;const auto r=std::from_chars(value->data(),value->data()+value->size(),n);
     return r.ec==std::errc{}&&r.ptr==value->data()+value->size()?std::optional(n):std::nullopt;
 }
+std::optional<bool> Adapter::cast_in_progress() const {
+    // Some hosts report CastingWindow.Open while a bard song is still playing.
+    // The cast timer ends when the song lands, so the next gem can stop the song.
+    if(const auto remaining=number("${Me.CastTimeLeft}"))return *remaining>0;
+    return flag("${Window[CastingWindow].Open}");
+}
 void Adapter::registrations() {
     if(selected_&&in_game_&&!tlo_added_&&HAILSTONE_HOST_HAS(host_,add_tlo))
         tlo_added_=host_->add_tlo(host_->host,"Twist",tlo_callback,this)!=0;
@@ -294,7 +300,7 @@ void Adapter::tick() {
     if(!live||!identity_||live->identity!=*identity_) {pause("Twist character context changed; use /twist to resume.");owned_.reset();return;}
     if(!authorized(live->player)) {pause("Twist character is no longer eligible.");return;}
     const auto dead=flag("${Me.Dead}"),stunned=flag("${Me.Stunned}"),feigning=flag("${Me.Feigning}");
-    const auto casting=flag("${Window[CastingWindow].Open}");
+    const auto casting=cast_in_progress();
     if(generation!=generation_)return;
     if(!dead||!stunned||!feigning||!casting) {pause("Twist needs current casting and character observations from Hailstone.");return;}
     if(*dead||live->player.stand_state==120||live->player.stand_state==110) {pause("Twist stopped while sitting or dead.");return;}
@@ -333,10 +339,10 @@ void Adapter::tick() {
         if(!duration) {pause("This song's duration formula is unsupported; twist paused.");return;}
     }
     const auto fresh=observe(true);if(generation!=generation_||!fresh||fresh->identity!=live->identity)return;
-    const auto fresh_bar=flag("${Window[CastingWindow].Open}");
+    const auto fresh_casting=cast_in_progress();
     if(generation!=generation_)return;
-    if(!fresh_bar) {pause("Twist casting observation is unavailable.");return;}
-    if(*fresh_bar)return;
+    if(!fresh_casting) {pause("Twist casting observation is unavailable.");return;}
+    if(*fresh_casting)return;
     if(!dispatch("/stopsong")||generation!=generation_)return;
     const auto ready=flag("${Me.SpellReady["+std::to_string(gem)+"]}");
     const auto before_cast=observe(true);

@@ -56,6 +56,7 @@ private:
     std::optional<std::string> parse(std::string_view) const;
     std::optional<bool> flag(std::string_view) const;
     std::optional<std::uint64_t> number(std::string_view) const;
+    std::optional<bool> cast_in_progress() const;
     void registrations();
     void refresh_settings();
     bool setting(std::string_view,int);
