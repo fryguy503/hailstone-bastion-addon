@@ -1,5 +1,10 @@
 # Changes
 
+## 0.1.0-preview.22.1
+
+- Declare `Me`, `Window`, and `Spell` as optional dependencies for song twisting in Hailstone Server Management.
+- Keep the Preview 22 DLL so the server's existing binary integrity check applies.
+
 ## 0.1.0-preview.22
 
 - Hover over a tracked NPC dot on the Modern or Gamepad zone map to see its name with Labels off. This requires a Hailstone client with map marker hover labels support.
