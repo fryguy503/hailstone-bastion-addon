@@ -92,6 +92,11 @@ struct Rig {
     bool admission = true, wire_success = true;
     std::vector<tel::Packet> sent;
     std::vector<Saved> submissions;
+#ifdef BASTION_SDK_DECALS
+    std::vector<HailstoneWorldDecal> decals;
+    std::uint32_t frame_size = sizeof(HailstoneWorldFrame);
+    bool native_admission = true;
+#endif
     std::vector<Probe> probes;
     std::size_t anchor_queries = 0;
     HailstoneUiFn fallback_ui = nullptr;
@@ -174,6 +179,17 @@ struct Rig {
     }
     HailstoneWorldFrame context() {
         HailstoneWorldFrame f{}; f.size = sizeof(f); f.capabilities = caps; f.frame = ++serial; f.epoch = epoch;
+#ifdef BASTION_SDK_DECALS
+        f.size = frame_size;
+        f.submit_decal = [](void* context, const HailstoneWorldDecal* decal) {
+            auto& r = *static_cast<Rig*>(context);
+            check(decal && decal->size == sizeof(*decal) && decal->frame == r.serial &&
+                  decal->epoch == r.epoch && decal->tag && decal->revision,
+                  "Semantic decal lost its frame, epoch, tag, or revision");
+            r.decals.push_back(*decal);
+            return r.native_admission ? 1 : 0;
+        };
+#endif
         f.collision_revision = collision_revision;
         f.now_ms = now; f.maximum_batches = maximum_batches; f.maximum_vertices = maximum_vertices; f.remaining_queries = remaining_queries;
         f.viewport[2] = 1920; f.viewport[3] = 1080;
@@ -538,7 +554,154 @@ void failed_world_warning_reaches_hud_without_proof() {
           "A valid optional warning without terrain did not reach the HUD, reported camera distance, or earned proof");
     r.incoming(control(tel::Action::Cancel, 42, 4));
     check(poll().tables == 1, "A cancelled warning stayed visible in the HUD before the next world frame");
+
+    r.incoming(circle(43));
+    const auto immediate = poll();
+    check(immediate.tables == 2 && immediate.numbers.at("id") == 43 && !immediate.text.contains("reason"),
+          "A required HUD warning waited for a failed ground render");
+    r.now += 1500;
+    HailstoneWorldReceipt skipped{};
+    skipped.size = sizeof(skipped); skipped.status = HAILSTONE_WORLD_FRAME_UNAVAILABLE; skipped.epoch = r.epoch;
+    r.addon->hooks()->world_frame_result(&skipped);
+    r.addon->pulse();
+    const auto after_gap = poll();
+    check(after_gap.tables == 2 && after_gap.numbers.at("remaining_ms") < immediate.numbers.at("remaining_ms") &&
+          r.count(tel::Action::Presented) == 0, "A draw gap removed the deadline cue or yielded a proof");
+    r.incoming(control(tel::Action::Cancel, 43, 4));
+    check(poll().tables == 1, "A cancelled required alert survived a draw gap");
+    r.incoming(circle(44));
+    const auto until_impact = poll().numbers.at("remaining_ms");
+    r.now += static_cast<std::uint64_t>(until_impact);
+    check(poll().tables == 1, "A required cue survived its impact deadline");
+
+#ifdef BASTION_SDK_DECALS
+    r.incoming(control(tel::Action::Cancel, 44, 4));
+    r.caps |= HAILSTONE_WORLD_DECALS;
+    r.remaining_queries = 0;
+    const auto frame_before = r.submissions.size();
+    const auto floor_before = r.probes.size();
+    struct Warning { tel::Shape shape; tel::Mechanic mechanic; tel::Style style; float radius; };
+    const std::array warnings{
+        Warning{tel::Shape::MoveAway, tel::Mechanic::MoveAway, tel::Style::Gradient, 35},
+        Warning{tel::Shape::Spread, tel::Mechanic::Spread, tel::Style::Ring, 25},
+        Warning{tel::Shape::Stack, tel::Mechanic::Stack, tel::Style::Gradient, 20}
+    };
+    for (std::size_t i = 0; i < warnings.size(); ++i) {
+        const auto& warning = warnings[i];
+        auto bytes = circle(static_cast<std::uint32_t>(45 + i));
+        bytes[6] = std::byte{static_cast<unsigned char>(warning.shape)};
+        bytes[8] |= std::byte{static_cast<unsigned char>(tel::Outline | tel::Pulse | tel::Countdown | tel::Directional)};
+        bytes[9] = std::byte{0};
+        bytes[11] = std::byte{static_cast<unsigned char>(warning.mechanic)};
+        bytes[12] = std::byte{static_cast<unsigned char>(warning.style)};
+        put(bytes, 40, 5000); put(bytes, 44, 5000); put(bytes, 48, 9000); put(bytes, 52, 10000);
+        floating(bytes, 72, warning.radius);
+        r.incoming(bytes);
+    }
+    r.now += 16; r.frame();
+    const auto mechanic_cues = poll();
+    check(r.decals.size() == 3 && r.submissions.size() == frame_before && r.probes.size() == floor_before &&
+          mechanic_cues.tables == 4 && !mechanic_cues.text.contains("reason") &&
+          mechanic_cues.numbers.at("mechanic") == static_cast<unsigned char>(tel::Mechanic::Stack),
+          "Mistmoore retreat, brand, and gather did not use native-only footprints and HUD cues without terrain work");
+    for (std::size_t i = 0; i < warnings.size(); ++i) {
+        check(r.decals[i].shape == HAILSTONE_WORLD_DECAL_CIRCLE && near(r.decals[i].radius, warnings[i].radius),
+              "A Mistmoore cue changed its authored radius");
+    }
+#endif
 }
+
+#ifdef BASTION_SDK_DECALS
+void semantic_decals_preserve_routing_and_proofs() {
+    Rig r;
+    r.caps |= HAILSTONE_WORLD_DECALS;
+    r.frame_size = offsetof(HailstoneWorldFrame, submit_decal);
+    r.connect();
+    auto optional = circle(1);
+    optional[9] = std::byte{0};
+    r.incoming(optional);
+    r.now += 16; r.frame();
+    check(r.submissions.size() == 1 && r.decals.empty(), "A short frame did not preserve the legacy path");
+
+    r.frame_size = sizeof(HailstoneWorldFrame);
+    r.native_admission = false;
+    r.now += 16; r.frame();
+    check(r.submissions.size() == 2 && r.decals.size() == 1, "Rejected native decal did not preserve the legacy path");
+    r.native_admission = true;
+    r.now += 16; r.frame();
+    check(r.submissions.size() == 2 && r.decals.size() == 2, "Capable host did not take the native route");
+    const auto disk = r.decals.back();
+    check(disk.shape == HAILSTONE_WORLD_DECAL_CIRCLE && near(disk.radius, 8) &&
+          near(disk.origin[0], 34) && near(disk.origin[1], 12) && near(disk.origin[2], 0) &&
+          near(disk.min_z, -6) && near(disk.max_z, 6) &&
+          disk.flags == HAILSTONE_WORLD_DECAL_FILL, "Circle descriptor lost TEL shape, axes or receiver layer");
+
+    auto line = circle(2);
+    line[9] = std::byte{0};
+    line[6] = std::byte{static_cast<unsigned char>(tel::Shape::Line)};
+    line[8] |= std::byte{static_cast<unsigned char>(tel::Countdown)};
+    floating(line, 68, 128); floating(line, 72, 20); floating(line, 76, 4); floating(line, 80, 10);
+    r.incoming(line);
+    r.now += 1000; r.frame();
+    const auto box = r.decals.back();
+    check(box.shape == HAILSTONE_WORLD_DECAL_BOX && near(box.half_length, 10) && near(box.half_width, 2) &&
+          near(box.forward[0], 0) && near(box.forward[1], 1) &&
+          near(box.origin[0], 34) && near(box.origin[1], 22) && box.progress > .25f && box.progress < .30f,
+          "Line descriptor lost TEL heading, forward offset or countdown");
+
+    auto following = line;
+    following[5] = std::byte{static_cast<unsigned char>(tel::Action::Update)};
+    following[7] = std::byte{static_cast<unsigned char>(tel::Anchor::Entity)};
+    following[8] |= std::byte{static_cast<unsigned char>(tel::FollowPosition | tel::FollowHeading)};
+    put(following, 24, 4); put(following, 32, 71);
+    HailstoneWorldAnchor actor{};
+    actor.size = sizeof(actor); actor.spawn_id = 71;
+    actor.flags = HAILSTONE_WORLD_DRAWN_POSE | HAILSTONE_WORLD_CACHED_FLOOR;
+    actor.position[0] = 100; actor.position[1] = 200; actor.position[2] = 36;
+    actor.heading = 0; actor.floor_z = 32;
+    r.actors.emplace(71, actor);
+    r.incoming(following);
+    r.now += 16; r.frame();
+    const auto follows = r.decals.back();
+    check(follows.shape == HAILSTONE_WORLD_DECAL_BOX && near(follows.origin[0], 110) &&
+          near(follows.origin[1], 200) && near(follows.origin[2], 32) &&
+          near(follows.min_z, 26) && near(follows.max_z, 38),
+          "Native decal did not use the current drawn actor pose and designated floor");
+    r.actors.at(71).position[0] = 120;
+    r.now += 16; r.frame();
+    check(near(r.decals.back().origin[0], 130), "Native decal reused an actor's stale transform");
+    r.actors.clear();
+    const auto before_missing_actor = r.decals.size();
+    r.now += 16; r.frame();
+    check(r.decals.size() == before_missing_actor + 1 && r.decals.back().shape == HAILSTONE_WORLD_DECAL_CIRCLE,
+          "Native decal used an authored or stale position after the followed actor disappeared");
+    r.actors.emplace(71, actor);
+
+    r.incoming(circle(3));
+    r.now += 16; r.frame();
+    check(r.submissions.size() == 3, "A native-capable host bypassed certified geometry for a required warning");
+    r.present(r.submissions.back());
+    check(r.count(tel::Action::Presented) == 1 && r.sent.back().id == 3,
+          "A certified required footprint lost its exact TEL acknowledgement");
+
+    auto stack = circle(4);
+    stack[6] = std::byte{static_cast<unsigned char>(tel::Shape::Stack)};
+    r.sample = [](float, float, float, float&) { return HAILSTONE_WORLD_MISSING; };
+    ++r.collision_revision;
+    r.incoming(stack);
+    const auto decal_start = r.decals.size();
+    r.now += 16; r.frame();
+    check(r.decals.size() == decal_start + 4 && r.submissions.size() == 3 &&
+          r.decals[decal_start + 1].shape == HAILSTONE_WORLD_DECAL_CIRCLE &&
+          r.decals[decal_start + 1].fill[3] >= 128.0f / 255.0f,
+          "A missing required stack footprint did not get a readable native visual fallback");
+    const auto fallback = r.decals[decal_start + 1];
+    r.result({fallback.frame, fallback.tag, fallback.revision, fallback.epoch, true, {}});
+    r.finish(r.serial);
+    r.addon->pulse();
+    check(r.count(tel::Action::Presented) == 1, "A native fallback receipt certified full TEL terrain coverage");
+}
+#endif
 
 void sustained_warning_under_submission_pressure() {
     Rig r; r.connect(); r.maximum_batches = 1; r.maximum_vertices = 24;
@@ -747,7 +910,13 @@ void invalid_scene_and_clock_guards() {
     for (unsigned invalid = 0; invalid < 9; ++invalid) {
         Rig r; r.announce(); r.addon->game_state(GAMESTATE_INGAME); auto frame = r.context();
         switch (invalid) {
-        case 0: frame.size = sizeof(frame) - 1; break;
+        case 0:
+#ifdef BASTION_SDK_DECALS
+            frame.size = offsetof(HailstoneWorldFrame, submit_decal) - 1;
+#else
+            frame.size = sizeof(frame) - 1;
+#endif
+            break;
         case 1: frame.capabilities &= ~static_cast<std::uint32_t>(HAILSTONE_WORLD_TERRAIN); break;
         case 2: frame.epoch = 0; break;
         case 3: frame.frame = 0; break;
@@ -782,6 +951,9 @@ int main() {
         actual_adapter_flow_and_axes(); absent_services_and_routing(); receipt_failure_paths(); lifecycle_and_runtime_capability();
         skipped_draws_keep_current_warnings();
         drawn_anchor_boundary(); failed_world_warning_reaches_hud_without_proof(); draping_survives_appearance_choices(); malformed_patch_results(); near_collinear_host_region();
+#ifdef BASTION_SDK_DECALS
+        semantic_decals_preserve_routing_and_proofs();
+#endif
         sustained_warning_under_submission_pressure();
 #ifdef BASTION_SDK_BOUNDED_SURFACE_PATCH
         bounded_surface_work_keeps_later_warnings_visible();

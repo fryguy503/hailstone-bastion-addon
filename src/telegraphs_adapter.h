@@ -72,6 +72,10 @@ private:
     bool send(const Bytes& bytes) override;
     std::uint64_t submit(const HailstoneWorldFrame&, std::uint64_t revision,
                          std::span<const HailstoneWorldVertex>);
+#ifdef BASTION_SDK_DECALS
+    bool submit_decal(const HailstoneWorldFrame&, const RenderMarker&, const MarkerPlacement&,
+                      std::uint32_t now, GeometryQueries&, const GeometryOptions&, bool simplified);
+#endif
     void draw(const HailstoneWorldFrame& host_frame, std::uint32_t now);
     void draw_local(const HailstoneWorldFrame&, std::uint32_t now, GeometryQueries&, GeometryBudget&,
                     std::size_t remaining_batches);
@@ -101,7 +105,7 @@ private:
     std::vector<HailstoneWorldVertex> pulse_vertices_;
     std::array<std::size_t, 2> fresh_actor_order_{};
     std::size_t reused_footprints_ = 0, deferred_warning_footprints_ = 0;
-    std::vector<FallbackWarning> fallbacks_;
+    std::map<std::uint64_t, FallbackWarning> fallbacks_;
     std::deque<PendingFrame> pending_; // Matches Session's eight issued-frame bound.
     Preferences preferences_{"telegraphs.cfg", preferences()};
     std::vector<RenderMarker> local_;

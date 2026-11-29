@@ -40,7 +40,7 @@ target_sources(bastion_core PRIVATE src/firefell.cpp src/server_commands.cpp src
   src/telegraphs_protocol.cpp src/telegraphs_state.cpp src/telegraphs_geometry.cpp src/telegraphs_adapter.cpp src/telegraphs_controls.cpp)
 target_compile_definitions(bastion_core PRIVATE HAILSTONE_HOST)
 # The Bastion preview and public Hailstone SDKs expose different optional extensions.
-foreach(extension IN ITEMS BOUNDED_SURFACE_PATCH SURFACE_CACHE_REVISION)
+foreach(extension IN ITEMS BOUNDED_SURFACE_PATCH SURFACE_CACHE_REVISION DECALS)
   file(STRINGS "${HAILSTONE_SDK_DIR}/hailstone_world_geometry.h" declaration
     REGEX "^[ \t]*HAILSTONE_WORLD_${extension}[ \t]*=" LIMIT_COUNT 1)
   if(declaration)

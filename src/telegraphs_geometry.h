@@ -96,6 +96,7 @@ struct MarkerPlacement {
 };
 bool follows_anchor(const Packet& packet);
 GeometryStatus marker_placement(const Packet& packet, GeometryQueries& queries, MarkerPlacement& placement);
+std::uint32_t marker_color(const Packet& packet, const GeometryOptions& options);
 
 struct MarkerGeometry {
     RenderTag tag;

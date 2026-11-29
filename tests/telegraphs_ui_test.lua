@@ -66,6 +66,12 @@ for _,pack in ipairs({"modern","gamepad"})do
   check(visibleWindows[alertWindow]&ui.WindowFlags.NoInputs~=0 and
     visibleWindows[alertWindow]&ui.WindowFlags.NoFocusOnAppearing~=0 and h.focused==focusCount,
     "Ordinary alert intercepted input or moved focus")
+  fallback.entries[1].reason=nil
+  fallback.entries[1].required=true
+  text=drawAlerts()
+  check(text:find("Encounter warnings",1,true)and text:find("3.2 s to impact",1,true)and
+    not text:find("Source location unavailable",1,true),
+    "The independent deadline cue needs a failure message to render")
   table.remove(fallback.entries,1)
   text=drawAlerts()
   check(not text:find("Move away",1,true)and text:find("Safe",1,true),

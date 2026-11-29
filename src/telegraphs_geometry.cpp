@@ -88,7 +88,7 @@ public:
         patch_ = options_.bounded_draping ? std::max(8.0f, marker_radius(p_) / 6) :
             std::max(16.0f, marker_radius(p_) * 1.10f / (required_ ? 2.0f : 8.0f));
         if(clamp_&&options_.bounded_draping) certify_flat_bounds();
-        auto color = palette();
+        auto color = marker_color(p_, options_);
         if (options_.layer == GeometryLayer::Complete && (p_.flags & Pulse)) {
             const auto remaining = std::max(0, distance(marker_.local_impact, now_));
             const std::uint32_t period = options_.enhanced_style && remaining <= 2000 ? 500u : 900u;
@@ -144,30 +144,6 @@ private:
     }
     std::uint32_t readable(std::uint32_t color) const {
         return required_ && (color >> 24) < 128 ? (color & 0xffffffu) | 0x80000000u : color;
-    }
-    std::uint32_t palette() const {
-        auto color = p_.color_argb;
-        if (options_.unified_palette && (p_.disposition != Disposition::Auto || p_.mechanic != Mechanic::None)) color = 0;
-        if (!color) {
-            switch (p_.disposition) {
-            case Disposition::Hostile: color = options_.hostile; break;
-            case Disposition::Friendly: color = options_.friendly; break;
-            case Disposition::Neutral: color = options_.neutral; break;
-            case Disposition::Safe: color = options_.safe; break;
-            default: break;
-            }
-        }
-        if (!color) {
-            switch (p_.mechanic) {
-            case Mechanic::Stack: case Mechanic::Soak: color = 0x9850c8ffu; break;
-            case Mechanic::Spread: color = 0x98c55cffu; break;
-            case Mechanic::MoveAway: case Mechanic::Knockback: color = 0xa8ff9b32u; break;
-            case Mechanic::Gaze: color = 0xa8e65cffu; break;
-            case Mechanic::Interrupt: color = 0xb8ffdc42u; break;
-            default: color = options_.hostile; break;
-            }
-        }
-        return readable(opacity(color, static_cast<float>(options_.opacity_percent) / 100));
     }
     bool query_allowance() {
         if (!work()) return {};
@@ -979,6 +955,33 @@ private:
     std::vector<FaceProof> face_cache_;
 };
 } // namespace
+
+std::uint32_t marker_color(const Packet& packet, const GeometryOptions& options) {
+    auto color = packet.color_argb;
+    if (options.unified_palette && (packet.disposition != Disposition::Auto || packet.mechanic != Mechanic::None)) color = 0;
+    if (!color) {
+        switch (packet.disposition) {
+        case Disposition::Hostile: color = options.hostile; break;
+        case Disposition::Friendly: color = options.friendly; break;
+        case Disposition::Neutral: color = options.neutral; break;
+        case Disposition::Safe: color = options.safe; break;
+        default: break;
+        }
+    }
+    if (!color) {
+        switch (packet.mechanic) {
+        case Mechanic::Stack: case Mechanic::Soak: color = 0x9850c8ffu; break;
+        case Mechanic::Spread: color = 0x98c55cffu; break;
+        case Mechanic::MoveAway: case Mechanic::Knockback: color = 0xa8ff9b32u; break;
+        case Mechanic::Gaze: color = 0xa8e65cffu; break;
+        case Mechanic::Interrupt: color = 0xb8ffdc42u; break;
+        default: color = options.hostile; break;
+        }
+    }
+    color = opacity(color, static_cast<float>(options.opacity_percent) / 100);
+    return (packet.flags & RequiredDisplay) && (color >> 24) < 128 ?
+        (color & 0xffffffu) | 0x80000000u : color;
+}
 
 bool follows_anchor(const Packet& packet) {
     return packet.anchor != Anchor::World && (packet.flags & (FollowPosition | FollowHeading));

@@ -107,12 +107,26 @@ void Adapter::draw_local(const HailstoneWorldFrame& frame, std::uint32_t now, Ge
     std::erase_if(local_, [&](const auto& marker) { return reached(now,marker.local_expire); });
     local_submitted_ = 0;
     if (!preferences_.get("enabled")) return;
+    const auto options = geometry_options();
     for (const auto& marker : local_) {
         if (local_submitted_ >= remaining_batches) break;
         auto current = marker; current.tag.epoch = frame.epoch;
+#ifdef BASTION_SDK_DECALS
+        const auto& packet = current.packet;
+        const MarkerPlacement placement{packet.x, packet.y, packet.z, packet.heading};
+        if (submit_decal(frame, current, placement, now, queries, options, false)) {
+            ++local_submitted_;
+            continue;
+        }
+#endif
         const auto drawn_vertices = budget.vertices_used;
-        auto geometry = build_geometry(current,now,queries,budget,geometry_options());
-        if (!geometry.complete()) continue;
+        auto geometry = build_geometry(current, now, queries, budget, options);
+        if (!geometry.complete()) {
+#ifdef BASTION_SDK_DECALS
+            if (submit_decal(frame, current, placement, now, queries, options, true)) ++local_submitted_;
+#endif
+            continue;
+        }
         std::vector<HailstoneWorldVertex> vertices;
         vertices.reserve(geometry.vertices.size());
         for (const auto& vertex : geometry.vertices) {
@@ -200,25 +214,39 @@ int Adapter::ui(const HailstoneArgs* args,HailstoneOut* out) {
         if (selected_ && in_zone_ && HAILSTONE_HOST_HAS(host_, monotonic_ms)) {
             const auto now = host_->monotonic_ms(host_->host);
             const auto tick = static_cast<std::uint32_t>(now);
-            if (last_frame_clock_ && now >= *last_frame_clock_ && now - *last_frame_clock_ <= 1000) {
-                for (const auto& fallback : fallbacks_) {
+            const bool fresh = last_frame_clock_ && now >= *last_frame_clock_ && now - *last_frame_clock_ <= 1000;
+            const auto write_warning = [&](const RenderMarker& marker, const FallbackWarning* fallback) {
+                const auto& packet = marker.packet;
+                result.begin();
+                result.number("id", packet.id);
+                result.number("generation", packet.generation);
+                result.number("revision", packet.revision);
+                result.number("shape", static_cast<unsigned>(packet.shape));
+                result.number("mechanic", static_cast<unsigned>(packet.mechanic));
+                result.number("disposition", static_cast<unsigned>(packet.disposition));
+                result.number("remaining_ms", distance(marker.local_impact, tick));
+                result.boolean("required", (packet.flags & RequiredDisplay) != 0);
+                if (fallback) {
+                    if (!fallback->reason.empty()) result.string("reason", fallback->reason);
+                    if (fallback->distance && *fallback->distance <= 4000000)
+                        result.number("distance", static_cast<std::int64_t>(std::lround(*fallback->distance)));
+                    if (!fallback->direction.empty()) result.string("direction", fallback->direction);
+                }
+                result.end();
+            };
+            // Required warnings have an independent deadline and remain
+            // actionable during skipped frames or absent render receipts.
+            for (const auto& marker : session_.required_warnings(tick)) {
+                const auto placement = fallbacks_.find(marker.tag.incarnation);
+                write_warning(marker, fresh && placement != fallbacks_.end() ? &placement->second : nullptr);
+            }
+            if (fresh && preferences_.get("enabled")) {
+                for (const auto& [incarnation, fallback] : fallbacks_) {
+                    (void)incarnation;
                     const auto& marker = fallback.marker;
-                    const auto& packet = marker.packet;
-                    if ((!preferences_.get("enabled") && !(packet.flags & RequiredDisplay)) ||
-                        !session_.marker_active(marker.tag, tick) || reached(tick, marker.local_impact)) continue;
-                    result.begin();
-                    result.number("id", packet.id);
-                    result.number("generation", packet.generation);
-                    result.number("revision", packet.revision);
-                    result.number("shape", static_cast<unsigned>(packet.shape));
-                    result.number("mechanic", static_cast<unsigned>(packet.mechanic));
-                    result.number("disposition", static_cast<unsigned>(packet.disposition));
-                    result.number("remaining_ms", distance(marker.local_impact, tick));
-                    result.string("reason", fallback.reason);
-                    if (fallback.distance && *fallback.distance <= 4000000)
-                        result.number("distance", static_cast<std::int64_t>(std::lround(*fallback.distance)));
-                    if (!fallback.direction.empty()) result.string("direction", fallback.direction);
-                    result.end();
+                    if ((marker.packet.flags & RequiredDisplay) || !session_.marker_active(marker.tag, tick) ||
+                        reached(tick, marker.local_impact)) continue;
+                    write_warning(marker, &fallback);
                 }
             }
         }

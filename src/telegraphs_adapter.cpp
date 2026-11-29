@@ -14,6 +14,16 @@ constexpr std::uint32_t required_capabilities = HAILSTONE_WORLD_GEOMETRY | HAILS
     HAILSTONE_WORLD_DRAWN_ANCHORS | HAILSTONE_WORLD_PRESENT_RECEIPTS | HAILSTONE_WORLD_SURFACE_PATCH;
 constexpr std::uint64_t frame_fresh_ms = 1000;
 constexpr std::size_t host_maximum_vertices = 98304, host_maximum_batches = 256;
+#ifdef BASTION_SDK_DECALS
+constexpr std::size_t old_frame_size = offsetof(HailstoneWorldFrame, submit_decal);
+bool needs_mechanic_cue(const Packet& packet) {
+    return (packet.flags & Directional) ||
+        (packet.mechanic != Mechanic::None && packet.mechanic != Mechanic::Danger) ||
+        (packet.shape >= Shape::Stack && packet.shape <= Shape::Target);
+}
+#else
+constexpr std::size_t old_frame_size = sizeof(HailstoneWorldFrame);
+#endif
 struct MemoBudget {
     std::size_t maximum, per_marker, used = 0;
 };
@@ -321,7 +331,7 @@ void Adapter::receive(const void* bytes, std::size_t size) {
 }
 void Adapter::world_frame(const HailstoneWorldFrame* frame) {
     std::uint64_t now = 0;
-    if (!selected_ || !in_zone_ || !frame || frame->size < sizeof(*frame) || !frame->frame || !frame->epoch ||
+    if (!selected_ || !in_zone_ || !frame || frame->size < old_frame_size || !frame->frame || !frame->epoch ||
         !clock(now)) { unavailable(); return; }
     if ((retired_zone_epoch_ && !newer(frame->epoch, *retired_zone_epoch_)) ||
         (epoch_ && frame->epoch != epoch_ && !newer(frame->epoch, epoch_))) return;
@@ -362,6 +372,99 @@ std::uint64_t Adapter::submit(const HailstoneWorldFrame& frame, std::uint64_t re
     submission.vertices = vertices.data(); submission.vertex_count = vertices.size();
     return host_->world_submit(host_->host, &submission) ? submission.tag : 0;
 }
+
+#ifdef BASTION_SDK_DECALS
+bool Adapter::submit_decal(const HailstoneWorldFrame& frame, const RenderMarker& marker,
+                           const MarkerPlacement& placement, std::uint32_t now, GeometryQueries& queries,
+                           const GeometryOptions& options, bool simplified) {
+    const auto& packet = marker.packet;
+    if (!(packet.flags & ClampToTerrain) || !(frame.capabilities & HAILSTONE_WORLD_DECALS) ||
+        frame.size < old_frame_size + sizeof(frame.submit_decal) || !frame.submit_decal) return false;
+    if (!simplified && (needs_mechanic_cue(packet) ||
+        (packet.style != Style::Auto && packet.style != Style::Solid && packet.style != Style::Striped))) return false;
+
+    HailstoneWorldDecal decal{};
+    decal.size = sizeof(decal);
+    decal.epoch = frame.epoch;
+    decal.frame = frame.frame;
+    decal.revision = marker.tag.incarnation;
+    const float angle = std::fmod(placement.heading, 512.0f) * (2 * std::numbers::pi_v<float> / 512.0f);
+    decal.forward[0] = std::cos(angle);
+    decal.forward[1] = std::sin(angle);
+    decal.origin[0] = placement.y;
+    decal.origin[1] = placement.x;
+    decal.origin[2] = placement.z;
+    switch (packet.shape) {
+    case Shape::Circle:
+        decal.shape = HAILSTONE_WORLD_DECAL_CIRCLE;
+        decal.radius = packet.p1;
+        break;
+    case Shape::Donut:
+        decal.shape = packet.p2 == 0 ? HAILSTONE_WORLD_DECAL_CIRCLE : HAILSTONE_WORLD_DECAL_DONUT;
+        decal.radius = packet.p1;
+        decal.inner_radius = packet.p2;
+        break;
+    case Shape::Cone:
+        decal.shape = HAILSTONE_WORLD_DECAL_CONE;
+        decal.radius = packet.p1;
+        decal.inner_radius = packet.p3;
+        decal.half_angle = packet.p2 * std::numbers::pi_v<float> / 360.0f;
+        break;
+    case Shape::Rectangle: case Shape::Line: case Shape::Cross:
+        decal.shape = packet.shape == Shape::Cross ? HAILSTONE_WORLD_DECAL_CROSS : HAILSTONE_WORLD_DECAL_BOX;
+        decal.half_length = packet.p1 * .5f;
+        decal.half_width = packet.p2 * .5f;
+        decal.origin[0] += packet.p3 * decal.forward[0];
+        decal.origin[1] += packet.p3 * decal.forward[1];
+        break;
+    case Shape::Stack: case Shape::Spread: case Shape::MoveAway: case Shape::Gaze: case Shape::Target:
+        if (!simplified) return false;
+        decal.shape = HAILSTONE_WORLD_DECAL_CIRCLE;
+        decal.radius = packet.p1;
+        break;
+    default:
+        return false;
+    }
+
+    // Use the encounter's floor reference and admit low props within the
+    // existing six-unit drape step. Keep a narrow band when the center is
+    // a hole or the point query is unavailable.
+    constexpr float layer_step = 6.0f;
+    const auto floor = queries.floor(placement.x, placement.y, placement.z + .25f);
+    if (floor.status == SampleStatus::Resolved && std::isfinite(floor.z) &&
+        floor.z >= placement.z - layer_step && floor.z <= placement.z + .25f) decal.origin[2] = floor.z;
+    decal.min_z = decal.origin[2] - layer_step;
+    decal.max_z = decal.origin[2] + layer_step;
+    if ((packet.flags & Filled) || !(packet.flags & (Filled | Outline))) decal.flags |= HAILSTONE_WORLD_DECAL_FILL;
+    if ((packet.flags & Outline) || !(packet.flags & (Filled | Outline))) decal.flags |= HAILSTONE_WORLD_DECAL_OUTLINE;
+    if (packet.style == Style::Striped) decal.flags |= HAILSTONE_WORLD_DECAL_STRIPED;
+    decal.edge_width = options.ribbon_width;
+    const auto color = marker_color(packet, options);
+    decal.fill[0] = decal.edge[0] = static_cast<float>((color >> 16) & 255u) / 255;
+    decal.fill[1] = decal.edge[1] = static_cast<float>((color >> 8) & 255u) / 255;
+    decal.fill[2] = decal.edge[2] = static_cast<float>(color & 255u) / 255;
+    decal.fill[3] = static_cast<float>(color >> 24) / 255;
+    decal.edge[3] = static_cast<float>(std::min(255u, (color >> 24) + 96)) / 255;
+    if (packet.flags & Pulse) {
+        const auto remaining = static_cast<std::uint32_t>(std::max(0, distance(marker.local_impact, now)));
+        const std::uint32_t period = options.enhanced_style && remaining <= 2000 ? 500u : 900u;
+        const auto phase = options.enhanced_style ? remaining : now;
+        const auto scale = .88f + .12f * std::sin(2 * std::numbers::pi_v<float> *
+            static_cast<float>(phase % period) / static_cast<float>(period));
+        const float minimum = (packet.flags & RequiredDisplay) ? 128.0f / 255.0f : 0.0f;
+        decal.fill[3] = std::max(minimum, decal.fill[3] * scale);
+        decal.edge[3] = std::max(minimum, decal.edge[3] * scale);
+    }
+    if (packet.flags & Countdown) {
+        decal.progress = std::clamp(static_cast<float>(distance(now, marker.local_start)) /
+            static_cast<float>(distance(marker.local_impact, marker.local_start)), 0.0f, 1.0f);
+    }
+    if (++next_tag_ == 0) ++next_tag_;
+    decal.tag = next_tag_;
+    return frame.submit_decal(host_->host, &decal) != 0;
+}
+#endif
+
 void Adapter::draw(const HailstoneWorldFrame& host_frame, std::uint32_t now) {
     const auto frame = session_.ready() ? session_.prepare_frame(now) : RenderFrame{};
     PendingFrame pending{host_frame.frame, frame.frame, host_frame.epoch, {}};
@@ -384,7 +487,7 @@ void Adapter::draw(const HailstoneWorldFrame& host_frame, std::uint32_t now) {
     std::map<std::uint64_t, MarkerPlacement> poses;
     std::optional<std::array<float, 2>> player_position;
     bool queried_player = false;
-    const auto show_fallback = [&](const RenderMarker& marker, std::string_view reason) {
+    const auto show_cue = [&](const RenderMarker& marker, std::string_view reason) {
         if (reached(now, marker.local_impact)) return;
         FallbackWarning warning{marker, reason, std::nullopt, {}};
         const auto& packet = marker.packet;
@@ -413,8 +516,8 @@ void Adapter::draw(const HailstoneWorldFrame& host_frame, std::uint32_t now) {
                 else if (clip_w > 0) warning.direction = clip_x < 0 ? "left" : "right";
             }
         }
-        if (packet.flags & RequiredDisplay) ++deferred_warning_footprints_;
-        fallbacks_.push_back(std::move(warning));
+        if ((packet.flags & RequiredDisplay) && !reason.empty()) ++deferred_warning_footprints_;
+        fallbacks_.emplace(marker.tag.incarnation, std::move(warning));
     };
     // Resolve each live anchor once in this acquired frame. A previous pose
     // cannot authorize an old footprint when the actor leaves or moves.
@@ -426,7 +529,7 @@ void Adapter::draw(const HailstoneWorldFrame& host_frame, std::uint32_t now) {
         if (follows_anchor(marker.packet)) {
             MarkerPlacement placement;
             if (marker_placement(marker.packet, queries, placement) != GeometryStatus::Complete) {
-                show_fallback(marker, "missing-anchor");
+                show_cue(marker, "missing-anchor");
                 continue;
             }
             poses.emplace(marker.tag.incarnation, placement);
@@ -481,6 +584,18 @@ void Adapter::draw(const HailstoneWorldFrame& host_frame, std::uint32_t now) {
     prune_memos(countdown_terrain_, active_clocks, countdown_memo_budget);
 
     std::size_t batches = 0;
+#ifdef BASTION_SDK_DECALS
+    const auto draw_decal = [&](const RenderMarker& marker, bool simplified) {
+        if (batches >= batch_limit) return false;
+        const auto& packet = marker.packet;
+        const auto pose = poses.find(marker.tag.incarnation);
+        const auto placement = pose == poses.end() ? MarkerPlacement{packet.x, packet.y, packet.z, packet.heading} : pose->second;
+        if (!submit_decal(host_frame, marker, placement, now, queries, options, simplified)) return false;
+        ++batches;
+        // Native projection is a visual, not a TEL terrain certificate.
+        return true;
+    };
+#endif
     const auto draw_footprint = [&](const RenderMarker& marker, const Footprint& footprint) {
         if (batches >= batch_limit || footprint.vertices.size() > budget.vertex_limit - budget.vertices_used) return false;
         std::span<const HailstoneWorldVertex> vertices = footprint.vertices;
@@ -519,10 +634,19 @@ void Adapter::draw(const HailstoneWorldFrame& host_frame, std::uint32_t now) {
     const auto draw_footprints = [&](const std::vector<const RenderMarker*>& markers, std::size_t& start) {
         std::vector<const RenderMarker*> fresh;
         for (const auto* marker : markers) {
+#ifdef BASTION_SDK_DECALS
+            if (!(marker->packet.flags & RequiredDisplay)) {
+                const bool semantic_cue = needs_mechanic_cue(marker->packet);
+                if (draw_decal(*marker, semantic_cue)) {
+                    if (semantic_cue) show_cue(*marker, {});
+                    continue;
+                }
+            }
+#endif
             const auto cached = footprints_.find(marker->tag.incarnation);
             if (cached == footprints_.end()) fresh.push_back(marker);
             else if (draw_footprint(*marker, cached->second)) ++reused_footprints_;
-            else show_fallback(*marker, "submission");
+            else show_cue(*marker, "submission");
         }
         // Older hosts cannot report what a complex terrain patch spent. If
         // following warnings keep rebuilding, rotate fresh work so one moving
@@ -537,7 +661,7 @@ void Adapter::draw(const HailstoneWorldFrame& host_frame, std::uint32_t now) {
         for (std::size_t i = 0; i < fresh.size(); ++i) {
             const auto& marker = *fresh[i];
             if (batches >= batch_limit || budget.vertex_limit - budget.vertices_used < 3) {
-                for (std::size_t j = i; j < fresh.size(); ++j) show_fallback(*fresh[j], "budget");
+                for (std::size_t j = i; j < fresh.size(); ++j) show_cue(*fresh[j], "budget");
                 break;
             }
             // Reserve a share of the remaining host work for later candidates.
@@ -564,12 +688,12 @@ void Adapter::draw(const HailstoneWorldFrame& host_frame, std::uint32_t now) {
                 }
             }
             if (!geometry.complete()) {
-                show_fallback(marker, geometry.status == GeometryStatus::Budget ? "budget" : "terrain");
+                show_cue(marker, geometry.status == GeometryStatus::Budget ? "budget" : "terrain");
                 continue;
             }
             Footprint footprint{sdk_vertices(geometry), geometry.receipt(), std::move(stamp)};
             if (!draw_footprint(marker, footprint)) {
-                show_fallback(marker, "submission");
+                show_cue(marker, "submission");
                 continue;
             }
             if (footprint.vertices.size() > host_maximum_vertices - cached_vertices) continue;
@@ -610,8 +734,23 @@ void Adapter::draw(const HailstoneWorldFrame& host_frame, std::uint32_t now) {
         countdowns.clear();
     };
     draw_footprints(required, fresh_actor_order_[0]);
+#ifdef BASTION_SDK_DECALS
+    // Certified footprints always get first claim on admission. A visual
+    // approximation never takes their slot or supplies a Presented proof.
+    queries.limit_marker(queries.remaining(), nullptr, nullptr);
+    for (const auto* marker : required) {
+        if (fallbacks_.contains(marker->tag.incarnation)) draw_decal(*marker, true);
+    }
+#endif
     draw_countdowns();
     draw_footprints(optional, fresh_actor_order_[1]);
+#ifdef BASTION_SDK_DECALS
+    queries.limit_marker(queries.remaining(), nullptr, nullptr);
+    for (const auto* marker : optional) {
+        const auto cue = fallbacks_.find(marker->tag.incarnation);
+        if (cue != fallbacks_.end() && !cue->second.reason.empty()) draw_decal(*marker, true);
+    }
+#endif
     draw_countdowns();
     if (frame.frame) {
         if (pending_.size() == 8) pending_.pop_front();

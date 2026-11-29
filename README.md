@@ -138,6 +138,19 @@ The full UI suite also reads Hailstone's native pack helpers. Providing the comp
 detects them automatically; with the bundled SDK, set `-DHAILSTONE_CLIENT_UI_ROOT=/path/to/hailstone`
 to enable those integration tests. SDK-only builds retain the C++ and isolated Lua tests.
 
+### Encounter warnings
+
+Bastion receives and tracks TEL1 warnings. A compatible Hailstone renderer can
+project their ground shapes onto the visible floor, with Mistmoore's Retreat,
+Brand and Gather using native placement directly. Required warnings show an
+independent action cue and countdown in Modern and Gamepad. Older Hailstone
+clients continue to use the add-on's terrain mesh and HUD.
+
+The server remains responsible for impacts. Required TEL1 `Presented`
+acknowledgments still depend on the existing terrain-certified mesh
+and presentation receipt. Native projections and HUD cues are visual
+fallbacks when the required terrain proof is unavailable.
+
 Package with Hailstone's `tools/make_addon.py`. `tools/package.py` stages the plugin,
 Lua windows, license and documentation. Build output and signing keys do not belong in source control.
 

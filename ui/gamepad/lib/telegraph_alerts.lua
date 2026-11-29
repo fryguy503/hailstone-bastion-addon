@@ -1,4 +1,4 @@
--- Visual backup for server warnings whose ground geometry could not be drawn.
+-- Required encounter cues and backup alerts for optional ground warnings.
 local C = dofile("lib/citadel_style.lua")
 
 local roles = {
@@ -15,7 +15,7 @@ local actions = {
 local shapeMechanics = {[7]=2, [8]=3, [9]=4, [10]=7}
 local inferredRoles = {1, 2, 1, 1, 2, 3, 1, 1, 1}
 local directions = {left="left", right="right", ahead="ahead", behind="behind"}
-local header = "Ground indicators unavailable"
+local header = "Encounter warnings"
 
 local function finite(value)
   return type(value) == "number" and value >= 0 and value < math.huge
@@ -25,18 +25,18 @@ local function describe(entry)
   local mechanic = actions[entry.mechanic] and entry.mechanic or shapeMechanics[entry.shape]
   local role = roles[entry.disposition] or roles[inferredRoles[mechanic]] or roles[3]
   local direction = directions[entry.direction]
-  local source = direction or "Source location unavailable"
+  local source = direction or (entry.reason and "Source location unavailable" or "")
   if finite(entry.distance) then
     source = string.format("%.0f paces", entry.distance) .. (direction and " " .. direction or " to the source")
   end
   local time = ""
   if finite(entry.remaining_ms) then
-    time = entry.remaining_ms == 0 and "   |   Impact" or
-      string.format("   |   %.1f s to impact", math.ceil(entry.remaining_ms / 100) / 10)
+    time = entry.remaining_ms == 0 and "Impact" or
+      string.format("%.1f s to impact", math.ceil(entry.remaining_ms / 100) / 10)
   end
   return {
     title = role[1] .. "  /  " .. (actions[mechanic] or role[3]),
-    detail = source .. time,
+    detail = source .. (source ~= "" and time ~= "" and "   |   " or "") .. time,
     tone = role[2],
   }
 end

@@ -74,6 +74,7 @@ public:
     void pulse(std::uint32_t local_now, WireSender& sender);
     void request_snapshot();
     RenderFrame prepare_frame(std::uint32_t local_now);
+    std::vector<RenderMarker> required_warnings(std::uint32_t local_now) const;
     // True means an issued-frame receipt was consumed. Each marker is checked
     // separately; this does not mean a Presented packet was queued or sent.
     bool rendered(const RenderReceipt& receipt, std::uint32_t local_now);

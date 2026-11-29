@@ -249,6 +249,21 @@ RenderFrame Session::prepare_frame(std::uint32_t now) {
     return frame;
 }
 
+std::vector<RenderMarker> Session::required_warnings(std::uint32_t now) const {
+    std::vector<RenderMarker> warnings;
+    if (!ready()) return warnings;
+    for (const auto& [id, entry] : live_) {
+        (void)id;
+        const auto& marker = entry.marker;
+        if ((marker.packet.flags & RequiredDisplay) && reached(now, marker.local_start) &&
+            !reached(now, marker.local_impact)) warnings.push_back(marker);
+    }
+    std::stable_sort(warnings.begin(), warnings.end(), [now](const auto& a, const auto& b) {
+        return distance(a.local_impact, now) < distance(b.local_impact, now);
+    });
+    return warnings;
+}
+
 bool Session::rendered(const RenderReceipt& receipt, std::uint32_t now) {
     if (!ready() || recovering_ || snapshot_generation_ || receipt.epoch != epoch_ || !receipt.submitted ||
         !receipt.presented || !receipt.frame || receipt.markers.size() > kMaximumActive) return false;

@@ -7,6 +7,11 @@ Preview 21 adds the optional `HailstoneItem.base_value_copper` field from Hailst
 revision `0271904a5bb208e0bb8436e4d8bb8de8066f086c`. The item record's size determines
 whether the client supplies the field.
 
+Preview 23 extends the size-versioned `HailstoneWorldFrame` with the optional
+`submit_decal` callback. This works with the bundled ABI 3 host-table prefix
+and with newer clients. The add-on checks the frame size, decal capability
+and callback. Older hosts keep the original terrain-mesh route.
+
 `hailstone_plugin.h` SHA256
 `f7f09e9f1f7c8f60382a2172d613e29e04ccc974170993bb31c1ee7628b7c828` (LF line endings).
 

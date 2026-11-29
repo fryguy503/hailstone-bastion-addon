@@ -1,5 +1,14 @@
 # Changes
 
+## 0.1.0-preview.23
+
+- Draw terrain-clamped encounter warnings through Hailstone's native ground decal pass when available.
+  Mistmoore's Retreat, Brand, and Gather use the native pass directly with their authored radii.
+- Show critical action cues with their impact countdown in Modern and Gamepad, including during skipped
+  world frames. Existing clients can still draw using the terrain mesh path.
+- Required TEL1 acknowledgments still require the certified terrain mesh and its presentation receipt.
+  A native projection or an under-compass cue can show the warning while that proof is unavailable.
+
 ## 0.1.0-preview.22.1
 
 - Declare `Me`, `Window`, and `Spell` as optional dependencies for song twisting in Hailstone Server Management.
