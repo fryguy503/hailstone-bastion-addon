@@ -120,7 +120,7 @@ for _,pack in ipairs({"modern","gamepad"})do
   error("Map section is not registered")
  end
  local M
- local function sync()M.sync(current,state);balanced()end
+ local function sync()M.sync(current,state.active);balanced()end
  local function draw(value)
   service.DrawSection("MapViewWnd","controls","after",value or context());balanced()
  end

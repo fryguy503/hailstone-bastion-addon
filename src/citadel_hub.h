@@ -16,6 +16,8 @@ public:
     void begin_zone();
     void pulse();
     void open(std::string_view panel = "general");
+    bool active() const { return selected_ && in_game_; }
+    bool shown() const { return shown_; }
     bool command(std::string_view arguments);
     std::uint32_t timestamp_style() const;
     bool right_click_sell() const;

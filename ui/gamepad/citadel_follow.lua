@@ -5,7 +5,7 @@ local draw=dofile("lib/citadel_follow_panel.lua")
 BASTION_UI=BASTION_UI or {}
 ui.window("Bastion Follow",function()
  if not BASTION_UI.citadel_follow then return end
- local p=Host.Plugin("bastion");local state=p and p.citadel_follow and p.citadel_follow("state")
+ local p=Host.FramePlugin();local state=p and p.citadel_follow and p.citadel_follow("state")
  if not state or state.active~=1 then BASTION_UI.citadel_follow=false;return end
  W.T.frame();C.push()
  local width=math.min(1180,(W.T.W-40)/W.T.S);local height=math.min(830,(W.T.H-40)/W.T.S)

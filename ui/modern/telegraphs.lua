@@ -5,7 +5,7 @@ local drawAlerts=dofile("lib/telegraph_alerts.lua")
 BASTION_UI=BASTION_UI or {}
 ui.window("Bastion Telegraphs",function()
  if not BASTION_UI.telegraphs then return end
- local p=Host.Plugin("bastion");local state=p and p.telegraphs and p.telegraphs("state")
+ local p=Host.FramePlugin();local state=p and p.telegraphs and p.telegraphs("state")
  if not state or state.active~=true then BASTION_UI.telegraphs=false;return end
  local visible,open=R.begin("Bastion Telegraphs",1080,820)
  if visible then draw(p,state,R.s)end
@@ -14,6 +14,7 @@ ui.window("Bastion Telegraphs",function()
 end)
 
 ui.window("Bastion Encounter Warnings",function()
- local p=Host.Plugin("bastion")
- if p and p.telegraphs then drawAlerts(p.telegraphs("fallback")) end
+ local p=Host.FramePlugin()
+ local telegraphs=p and p.telegraphs
+ if telegraphs then drawAlerts(telegraphs("fallback", "visible")) end
 end)

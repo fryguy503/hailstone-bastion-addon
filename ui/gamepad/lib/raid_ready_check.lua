@@ -6,6 +6,7 @@ local tones={ready="good",not_ready="danger",no_response="warn",legacy="muted"}
 local colors={ready={.51,.89,.72},not_ready={1,.58,.56},no_response={.94,.76,.45},legacy={.73,.78,.84}}
 local requestTimeout=5
 local seen,automatic,message,pending=nil,nil,nil,nil
+local snapshot,indexSource,indexed
 
 local function inRaid(state)
  return state and state.available==1 and state.in_raid==1
@@ -16,7 +17,13 @@ local function hasResults(state)
 end
 
 function M.read(p)
- if p and type(p.readycheck)=="function" then return p.readycheck("state") end
+ local read=p and p.readycheck
+ if type(read)~="function" then snapshot,indexSource,indexed=nil,nil,nil;return end
+ local mode=BASTION_UI.raid_ready_check and "manual" or "visible"
+ local current=read("state",mode,snapshot and snapshot.display_revision or 0)
+ if current~=false then snapshot=current end
+ if not snapshot then indexSource,indexed=nil,nil end
+ return snapshot
 end
 
 function M.visible(state)
@@ -47,7 +54,8 @@ local function newCounts()
 end
 
 function M.results(state)
- if not hasResults(state) then return end
+ if not hasResults(state) then indexSource,indexed=nil,nil;return end
+ if state.display_revision and state==indexSource then return indexed end
  local result={phase=state.phase,totals=newCounts(),groups={},members={}}
  for _,member in ipairs(state.members or {}) do
   local name=member.name:lower()
@@ -58,6 +66,7 @@ function M.results(state)
   counts[status]=counts[status]+1
   result.totals[status]=result.totals[status]+1
  end
+ if state.display_revision then indexSource,indexed=state,result end
  return result
 end
 
@@ -73,20 +82,21 @@ function M.detail(member)
 end
 
 -- Draw these shapes directly. The game's fonts can omit Unicode status symbols.
+local function markLine(x,y,size,r,g,b,stroke,x0,y0,x1,y1)
+ ui.DrawLine(x+x0*size,y+y0*size,x+x1*size,y+y1*size,r,g,b,1,stroke)
+end
+
 function M.mark(x,y,size,status)
  local color=colors[status]
  local r,g,b=color[1],color[2],color[3]
  local stroke=math.max(1,size*.16)
- local function line(x0,y0,x1,y1)
-  ui.DrawLine(x+x0*size,y+y0*size,x+x1*size,y+y1*size,r,g,b,1,stroke)
- end
  if status=="ready" then
-  line(.1,.52,.38,.8);line(.38,.8,.92,.23)
+  markLine(x,y,size,r,g,b,stroke,.1,.52,.38,.8);markLine(x,y,size,r,g,b,stroke,.38,.8,.92,.23)
  elseif status=="not_ready" then
-  line(.22,.22,.78,.78);line(.22,.78,.78,.22)
+  markLine(x,y,size,r,g,b,stroke,.22,.22,.78,.78);markLine(x,y,size,r,g,b,stroke,.22,.78,.78,.22)
  elseif status=="legacy" then
   ui.DrawCircle(x+size*.5,y+size*.5,size*.4,r,g,b,1,stroke)
-  line(.21,.78,.79,.22)
+  markLine(x,y,size,r,g,b,stroke,.21,.78,.79,.22)
  else
   for i=1,3 do ui.DrawCircleFilled(x+i*size*.25,y+size*.57,math.max(.65,size*.08),r,g,b,1) end
  end

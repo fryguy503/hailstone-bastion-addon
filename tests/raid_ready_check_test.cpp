@@ -7,6 +7,8 @@
 struct HailstoneArgs { std::vector<HailstoneValue> values; };
 struct HailstoneOut {
     unsigned depth = 0;
+    unsigned root_tables = 0;
+    std::optional<bool> root_boolean;
     std::string key;
     std::map<std::string, int64_t> numbers;
     std::map<std::string, std::string> strings;
@@ -100,13 +102,16 @@ struct Rig : citadel_test::Host {
             return 1;
         };
         api.out_begin_table = [](void*, HailstoneOut* out) {
+            if (out->depth == 0) ++out->root_tables;
             if (++out->depth == 3) out->members.emplace_back();
         };
         api.out_begin_array = [](void*, HailstoneOut* out) { ++out->depth; };
         api.out_end = [](void*, HailstoneOut* out) { --out->depth; };
         api.out_key = [](void*, HailstoneOut* out, const char* key) { out->key = key; };
         api.out_value = [](void*, HailstoneOut* out, const HailstoneValue* value) {
-            if (out->depth == 3) {
+            if (out->depth == 0 && value->kind == HAILSTONE_BOOL) {
+                out->root_boolean = value->i != 0;
+            } else if (out->depth == 3) {
                 out->members.back()[out->key] = value->kind == HAILSTONE_STRING ? value->s : std::to_string(value->i);
             } else if (value->kind == HAILSTONE_INT) {
                 out->numbers[out->key] = value->i;
@@ -120,13 +125,19 @@ struct Rig : citadel_test::Host {
         addon.game_state(GAMESTATE_INGAME);
     }
 
-    HailstoneOut call(std::initializer_list<const char*> args)
+    HailstoneOut call(std::initializer_list<const char*> args, std::optional<std::int64_t> revision = {})
     {
         HailstoneArgs input;
         for (auto value : args) {
             HailstoneValue param{};
             param.kind = HAILSTONE_STRING;
             param.s = value;
+            input.values.push_back(param);
+        }
+        if (revision) {
+            HailstoneValue param{};
+            param.kind = HAILSTONE_INT;
+            param.i = *revision;
             input.values.push_back(param);
         }
         HailstoneOut result;
@@ -209,6 +220,95 @@ void lifecycle()
     rig.addon.set_host(nullptr);
     check(!rig.functions.contains("readycheck"), "ready check callback leaked at unload");
 }
+
+void passive_visibility()
+{
+    Rig rig;
+    const auto visible = [&] { return rig.call({"state", "visible"}); };
+    check(visible().root_tables == 0 && rig.sent.empty(),
+          "an unsupported idle check emitted a Lua table or network request");
+    check(rig.packet(snapshot(rc::Phase::Idle, rc::kInRaid | rc::kLeader)), "idle capability snapshot rejected");
+    check(visible().root_tables == 0 && rig.call({"state"}).numbers.at("can_start") == 1,
+          "passive idle state allocated a table or removed manual leader controls");
+
+    const auto active = snapshot(rc::Phase::Active, rc::kInRaid | rc::kCanRespond, {
+        {"Fixture", 1, rc::Status::NoResponse, rc::Capability::ReadyCheck},
+    }, 45000);
+    check(rig.packet(active), "active visibility fixture rejected");
+    auto state = visible();
+    check(state.root_tables == 1 && state.strings.at("check_id") == kCheckString &&
+          state.numbers.at("can_respond") == 1 && state.members.size() == 1 && rig.sent.empty(),
+          "the passive view missed a new check or acted on it without user input");
+    rig.now += 25000;
+    check(visible().root_tables == 0 && rig.call({"state"}).numbers.at("available") == 0,
+          "a stale result stayed visible with no server refresh");
+
+    check(rig.packet(snapshot(rc::Phase::Ended, rc::kInRaid | rc::kLeader, {
+        {"Fixture", 1, rc::Status::Ready, rc::Capability::ReadyCheck},
+    })), "final result fixture rejected");
+    check(visible().strings.at("phase") == "ended" && visible().numbers.at("can_respond") == 0,
+          "completed results were hidden or retained voting controls");
+    check(rig.packet(active) && visible().strings.at("phase") == "ended",
+          "a delayed active update reopened a completed check");
+    check(rig.packet(snapshot(rc::Phase::Expired, rc::kInRaid | rc::kLeader)), "expired result fixture rejected");
+    check(visible().strings.at("phase") == "expired", "expired results were omitted from the passive view");
+
+    rig.addon.begin_zone();
+    check(visible().root_tables == 0, "zoning retained the previous check in the passive view");
+    rig.addon.game_state(GAMESTATE_INGAME);
+    rig.in_raid = false;
+    check(rig.packet(snapshot(rc::Phase::Idle, 0)) && visible().root_tables == 0 &&
+          rig.call({"state"}).numbers.at("in_raid") == 0, "out-of-raid visibility or manual state changed");
+}
+
+void conditional_visibility()
+{
+    Rig rig;
+    const auto visible = [&](std::int64_t revision = 0) { return rig.call({"state", "visible"}, revision); };
+    const auto manual = [&](std::int64_t revision = 0) { return rig.call({"state", "manual"}, revision); };
+    const auto initial = manual();
+    const auto idle = initial.numbers.at("display_revision");
+    check(idle > 0 && initial.numbers.at("available") == 0, "unavailable manual state had no usable revision");
+    check(manual(idle).root_boolean == false, "unchanged manual state built a new table");
+    const auto hidden = visible(idle);
+    check(hidden.root_tables == 0 && !hidden.root_boolean.has_value(), "passive nil was replaced by a cache sentinel");
+    check(!rig.call({"state"}).numbers.contains("display_revision"), "legacy state response changed shape");
+
+    rig.packet(snapshot(rc::Phase::Active, rc::kInRaid | rc::kCanRespond, {
+        {"Fixture", 1, rc::Status::NoResponse, rc::Capability::ReadyCheck},
+    }, 1500));
+    const auto active = visible(idle);
+    const auto started = active.numbers.at("display_revision");
+    check(started > idle && active.numbers.at("remaining_seconds") == 2 && active.members.size() == 1,
+          "a new report was not returned on the next read");
+    rig.now += 200;
+    const auto unchanged = visible(started);
+    check(unchanged.root_boolean == false && unchanged.root_tables == 0 && unchanged.members.empty() &&
+          manual(started).root_boolean == false, "a subsecond read serialized roster rows");
+    rig.now += 350;
+    const auto one_second = visible(started);
+    const auto tick = one_second.numbers.at("display_revision");
+    check(tick > started && one_second.numbers.at("remaining_seconds") == 1 &&
+          one_second.numbers.at("can_respond") == 1, "the display token hid a countdown tick");
+
+    rig.packet(snapshot(rc::Phase::Active, rc::kInRaid | rc::kCanRespond | rc::kLeader, {
+        {"Fixture", 1, rc::Status::Ready, rc::Capability::ReadyCheck},
+    }, 950));
+    const auto response = visible(tick);
+    const auto accepted = response.numbers.at("display_revision");
+    check(accepted > tick && response.numbers.at("remaining_seconds") == 1 && response.numbers.at("can_start") == 1 &&
+          response.strings.at("self_status") == "ready", "same-second vote and permission change kept a stale report");
+    rig.now += 950;
+    const auto elapsed = visible(accepted);
+    check(elapsed.numbers.at("display_revision") > accepted && elapsed.numbers.at("can_respond") == 0,
+          "the response expiry remained cached as actionable");
+    const auto elapsed_revision = elapsed.numbers.at("display_revision");
+    rig.addon.begin_zone();
+    const auto retired = visible(elapsed_revision);
+    check(retired.root_tables == 0 && !retired.root_boolean.has_value() &&
+          manual(elapsed_revision).numbers.at("display_revision") > elapsed_revision,
+          "zoning reused the previous raid presentation revision");
+}
 }  // namespace
 
 int main()
@@ -216,6 +316,8 @@ int main()
     try {
         codec();
         lifecycle();
+        passive_visibility();
+        conditional_visibility();
         std::cout << "Raid Ready Check passed " << citadel_test::checks << " checks\n";
     } catch (const std::exception& error) {
         std::cerr << error.what() << '\n';

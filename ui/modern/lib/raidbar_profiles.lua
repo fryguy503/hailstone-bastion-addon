@@ -1,0 +1,584 @@
+local C = dofile("lib/citadel_style.lua")
+local M = {}
+
+local presetIds = {"default", "small", "compact", "super", "notitles", "healer", "wide", "strip", "flat"}
+local presets = {
+  default = {label = "Hailstone Default"},
+  small = {label = "Small raid", columns = 2, width = 172, groupGap = 9, classTags = true},
+  compact = {label = "Compact", width = 138, height = 28, groupGap = 4, memberGap = 2, roles = false},
+  super = {label = "Super compact", columns = 6, width = 110, height = 20, groupGap = 4, memberGap = 1, mana = false, roles = false},
+  notitles = {label = "No titles", columns = 6, width = 110, height = 22, groupGap = 4, memberGap = 1,
+    mana = false, title = false, headings = false, roles = false},
+  healer = {label = "Healer grid", width = 164, height = 36, groupGap = 5, sort = "health"},
+  wide = {label = "Wide groups", columns = 6, width = 126, height = 26, groupGap = 5, memberGap = 2, roles = false},
+  strip = {label = "Roster strip", grouped = false, columns = 1, width = 198, height = 20, groupGap = 0,
+    memberGap = 1, headings = false, mana = false, roles = false},
+  flat = {label = "Flat grid", grouped = false, columns = 8, width = 104, height = 24, groupGap = 3,
+    memberGap = 2, headings = false, mana = false, roles = false},
+}
+local baseLayout = {
+  columns = 4, width = 150, height = 44, groupGap = 6, memberGap = 3,
+  grouped = true, title = true, headings = true, empty = false, mana = true, endurance = false,
+  percent = true, roles = true, classTags = false, sort = "roster",
+}
+local layoutFields = {
+  "columns", "width", "height", "groupGap", "memberGap", "grouped", "title", "headings",
+  "empty", "mana", "endurance", "percent", "roles", "classTags", "sort",
+}
+local geometryFields = {
+  columns = {"Columns", 1, 12}, width = {"Member width", 80, 500}, height = {"Member height", 16, 80},
+  groupGap = {"Group spacing", 0, 32}, memberGap = {"Member spacing", 0, 16},
+}
+local toggleFields = {
+  {"grouped", "Group members into subgroups"}, {"title", "Show raid title"}, {"headings", "Show subgroup headings"},
+  {"empty", "Show empty group slots"}, {"mana", "Show observed mana"}, {"endurance", "Show observed endurance"},
+  {"percent", "Show health percentage"}, {"roles", "Show role markers"}, {"classTags", "Show class abbreviations"},
+}
+local tiers = {
+  {"small", "1-12 members", "small"}, {"medium", "13-30 members", "compact"},
+  {"large", "31-48 members", "wide"}, {"full", "49-72 members", "super"},
+}
+local styles, styleLabels = {"hailstone", "class", "subdued"},
+  {hailstone = "Hailstone Default", class = "Class Health", subdued = "Subdued"}
+local sorts, sortLabels = {"roster", "name", "health"},
+  {roster = "Roster order", name = "Name", health = "Lowest health"}
+local visibilityIds = {"all", "combat", "triage", "my-group", "available", "support", "critical", "custom"}
+local visibilityLabels = {all = "All members", combat = "Combat only", triage = "Triage", ["my-group"] = "My subgroup",
+  available = "Available members", support = "Tanks & healers", critical = "Critical only", custom = "Custom"}
+local presences, presenceLabels = {"raid", "combat", "rest", "never"},
+  {raid = "While in a raid", combat = "In combat only", rest = "Out of combat only", never = "Never"}
+local actions, actionLabels = {"show", "dim", "hide"}, {show = "Show", dim = "Dim", hide = "Hide"}
+local ruleIds = {"low-health", "unavailable", "dead", "self", "my-group", "group", "tank", "healer", "damage", "any"}
+local ruleLabels = {
+  ["low-health"] = "Health below (%)", unavailable = "Unavailable", dead = "Dead", self = "My character",
+  ["my-group"] = "My subgroup", group = "Subgroup number", tank = "Tank", healer = "Healer", damage = "Damage", any = "Any member",
+}
+local ruleBounds = {["low-health"] = {1, 100, 65}, group = {1, 12, 1}}
+local tankClasses, healerClasses = {[1] = true, [3] = true, [5] = true}, {[2] = true, [6] = true, [10] = true}
+local capacity, maxRules = 4096, 24
+
+local function integer(value, min, max)
+  local number = math.tointeger(value)
+  if number and number >= min and number <= max then return number end
+end
+
+local function flag(value)
+  if value == "1" then return true end
+  if value == "0" then return false end
+end
+
+local function layoutValue(key, value)
+  local bounds = geometryFields[key]
+  if bounds then return integer(value, bounds[2], bounds[3]) end
+  if key == "sort" and sortLabels[value] then return value end
+  if type(baseLayout[key]) == "boolean" then
+    if type(value) == "boolean" then return value end
+    return flag(value)
+  end
+end
+
+local function newVisibility(name)
+  local config = {preset = name, presence = "raid", fallback = "show", rules = {}}
+  if name == "combat" then config.presence = "combat" end
+  if name == "triage" or name == "critical" then
+    config.rules = {{condition = "dead", action = "show"},
+      {condition = "low-health", action = "show", value = name == "triage" and 65 or 40}}
+    config.fallback = name == "triage" and "dim" or "hide"
+  elseif name == "my-group" then
+    config.rules, config.fallback = {{condition = "my-group", action = "show"}}, "hide"
+  elseif name == "available" then
+    config.rules = {{condition = "unavailable", action = "hide"}}
+  elseif name == "support" then
+    config.rules, config.fallback = {{condition = "tank", action = "show"}, {condition = "healer", action = "show"}}, "hide"
+  end
+  return config
+end
+
+local function defaults()
+  local mapping = {}
+  for _, tier in ipairs(tiers) do mapping[tier[1]] = tier[3] end
+  return {legacy = true, selected = "default", automatic = false, sizes = mapping, layouts = {},
+    healthStyle = "hailstone", visibility = newVisibility("all")}
+end
+
+local function validRule(condition, action, value)
+  if not ruleLabels[condition] or not actionLabels[action] then return end
+  local bounds = ruleBounds[condition]
+  if bounds then
+    value = integer(value, bounds[1], bounds[2])
+    if not value then return end
+  else
+    value = nil
+  end
+  return {condition = condition, action = action, value = value}
+end
+
+local function split(text)
+  local fields = {}
+  for field in (text .. ","):gmatch("([^,]*),") do fields[#fields + 1] = field end
+  return fields
+end
+
+function M.decode(blob)
+  local config = defaults()
+  if type(blob) ~= "string" or #blob > capacity or blob:sub(1, 4) ~= "RP1|" or blob:find("[^ -~]") then
+    return config
+  end
+  for token in blob:gmatch("[^|]+") do
+    local key, value = token:match("^(%l+)=(.*)$")
+    if key == "l" then
+      local legacy = flag(value)
+      if legacy ~= nil then config.legacy = legacy end
+    elseif key == "a" then
+      config.automatic = flag(value) == true
+    elseif key == "p" and presets[value] then
+      config.selected = value
+    elseif key == "h" and styleLabels[value] then
+      config.healthStyle = value
+    elseif key == "s" then
+      local mapping = split(value)
+      for index, tier in ipairs(tiers) do
+        if presets[mapping[index]] then config.sizes[tier[1]] = mapping[index] end
+      end
+    elseif key == "v" then
+      local values = split(value)
+      if visibilityLabels[values[1]] then config.visibility.preset = values[1] end
+      if presenceLabels[values[2]] then config.visibility.presence = values[2] end
+      if actionLabels[values[3]] then config.visibility.fallback = values[3] end
+    elseif key == "r" and #config.visibility.rules < maxRules then
+      local fields = split(value)
+      local rule = validRule(fields[1], fields[2], fields[3])
+      if rule then config.visibility.rules[#config.visibility.rules + 1] = rule end
+    elseif key == "o" then
+      local id, values = value:match("^([%w-]+),(.+)$")
+      if presets[id] then
+        local override = config.layouts[id] or {}
+        for field in values:gmatch("[^,]+") do
+          local name, item = field:match("^(%a+):([%w-]+)$")
+          local setting = layoutValue(name, item)
+          if setting ~= nil then override[name] = setting end
+        end
+        config.layouts[id] = next(override) and override or nil
+      end
+    end
+  end
+  return config
+end
+
+local function token(value)
+  if type(value) == "boolean" then return value and "1" or "0" end
+  return tostring(value)
+end
+
+function M.encode(config)
+  local visibility = config.visibility or newVisibility("all")
+  local mapping = {}
+  for _, tier in ipairs(tiers) do
+    local id = config.sizes and config.sizes[tier[1]]
+    mapping[#mapping + 1] = presets[id] and id or tier[3]
+  end
+  local parts = {"RP1", "l=" .. token(config.legacy ~= false), "a=" .. token(config.automatic == true),
+    "p=" .. (presets[config.selected] and config.selected or "default"),
+    "s=" .. table.concat(mapping, ","), "h=" .. (styleLabels[config.healthStyle] and config.healthStyle or "hailstone"),
+    "v=" .. (visibilityLabels[visibility.preset] and visibility.preset or "custom") .. ","
+      .. (presenceLabels[visibility.presence] and visibility.presence or "raid") .. ","
+      .. (actionLabels[visibility.fallback] and visibility.fallback or "show")}
+  for index, row in ipairs(visibility.rules or {}) do
+    if index > maxRules then break end
+    local rule = validRule(row.condition, row.action, row.value)
+    if rule then
+      parts[#parts + 1] = "r=" .. rule.condition .. "," .. rule.action .. (rule.value and "," .. rule.value or "")
+    end
+  end
+  for _, id in ipairs(presetIds) do
+    local override = config.layouts and config.layouts[id]
+    if override then
+      local fields = {"o=" .. id}
+      for _, key in ipairs(layoutFields) do
+        local value = layoutValue(key, override[key])
+        if value ~= nil then fields[#fields + 1] = key .. ":" .. token(value) end
+      end
+      if #fields > 1 then parts[#parts + 1] = table.concat(fields, ",") end
+    end
+  end
+  return table.concat(parts, "|")
+end
+
+local function presetId(config, count)
+  if not config.automatic then return config.selected end
+  local tier = count <= 12 and "small" or count <= 30 and "medium" or count <= 48 and "large" or "full"
+  return config.sizes[tier]
+end
+
+local function layout(config, id)
+  local geometry = {id = id, label = presets[id].label, healthStyle = config.healthStyle}
+  local override = config.layouts[id]
+  for _, key in ipairs(layoutFields) do
+    local value = override and override[key]
+    if value == nil then value = presets[id][key] end
+    if value == nil then value = baseLayout[key] end
+    geometry[key] = value
+  end
+  return geometry
+end
+
+-- The live frame retains decoded configurations. The mutable editor uses layout directly.
+local cachedLayouts = setmetatable({}, {__mode = "k"})
+function M.preset(config, count)
+  if config.legacy then return end
+  local id = presetId(config, count or 0)
+  local cache = cachedLayouts[config]
+  if not cache then cache = {}; cachedLayouts[config] = cache end
+  if not cache[id] then cache[id] = layout(config, id) end
+  return cache[id]
+end
+
+function M.presence(config)
+  return config.visibility.presence
+end
+
+function M.show(config, combat)
+  local presence = M.presence(config)
+  local active = combat == true or combat == 1
+  return presence == "raid" or presence == "combat" and active or presence == "rest" and not active
+end
+
+local function matches(rule, row, localGroup)
+  local condition = rule.condition
+  if condition == "unavailable" then return row.health_known ~= 1 end
+  if condition == "dead" then return row.health_known == 1 and row.health == 0 end
+  if condition == "low-health" then return row.health_known == 1 and row.health > 0 and row.health < rule.value end
+  if condition == "self" then return row.self == 1 end
+  if condition == "my-group" then return localGroup and localGroup > 0 and row.group == localGroup end
+  if condition == "group" then return row.group == rule.value end
+  if condition == "any" then return true end
+  if row.pet == 1 then return false end
+  if condition == "tank" then return tankClasses[row.class_id] == true end
+  if condition == "healer" then return healerClasses[row.class_id] == true end
+  local class = row.class_id
+  return condition == "damage" and type(class) == "number" and class >= 1 and class <= 16
+    and not tankClasses[class] and not healerClasses[class]
+end
+
+function M.visibility(config, row, localGroup)
+  for _, rule in ipairs(config.visibility.rules) do
+    if matches(rule, row, localGroup) then return rule.action end
+  end
+  return config.visibility.fallback
+end
+
+function M.filtersMembers(config)
+  local visibility = config.visibility
+  if visibility.fallback ~= "show" then return true end
+  for _, rule in ipairs(visibility.rules) do
+    if rule.action ~= "show" then return true end
+  end
+  return false
+end
+
+function M.vitalSensitive(config)
+  for _, rule in ipairs(config.visibility.rules) do
+    if rule.condition == "low-health" or rule.condition == "dead" or rule.condition == "unavailable" then return true end
+  end
+  return false
+end
+
+local choiceButtons = {}
+local function choose(label, id, values, labels)
+  if not ui.BeginCombo(label, labels[id]) then return id end
+  local buttons = choiceButtons[label]
+  if not buttons then
+    buttons = {}
+    for i, value in ipairs(values) do buttons[i] = labels[value] .. "##" .. label .. value end
+    choiceButtons[label] = buttons
+  end
+  local selected = id
+  for i, value in ipairs(values) do
+    if ui.Selectable(buttons[i], value == id) then selected = value end
+  end
+  ui.EndCombo()
+  return selected
+end
+
+local presetLabels = {}
+for id, preset in pairs(presets) do presetLabels[id] = preset.label end
+local sizeChoices, sizeLabels = {12, 24, 48, 72}, {[12] = "12 members", [24] = "24 members", [48] = "48 members", [72] = "72 members"}
+local samples = {
+  {name = "Brannoc", class_id = 1, health_known = 1, health = 96, group = 1, self = 1},
+  {name = "Elara", class_id = 2, health_known = 1, health = 36, group = 1},
+  {name = "Wren", class_id = 6, health_known = 1, health = 0, group = 2},
+  {name = "Neris", class_id = 11, health_known = 0, health = 0, group = 2},
+}
+for _, row in ipairs(samples) do
+  row.fraction = row.health_known == 1 and row.health / 100 or nil
+  row.text = not row.fraction and "Unavailable" or row.fraction == 0 and "Dead" or row.health .. "%"
+  row.dimmed = row.text .. " - dimmed"
+  row.hidden = row.name .. " - hidden"
+  row.color = row.fraction and (row.fraction < 0.5 and "warn" or "good") or "muted"
+end
+local pages = {"Presets & size##raidprofiles-page", "Layout & text##raidprofiles-page", "Visibility##raidprofiles-page"}
+local editor = {page = 1, size = 24, combat = false, version = 0, previewModes = {}}
+local tierLabels, ruleTitles, sliderLabels, toggleLabels = {}, {}, {}, {}
+for i, tier in ipairs(tiers) do tierLabels[i] = tier[2] .. "##rbsize" end
+for i = 1, maxRules do ruleTitles[i] = "Rule " .. i end
+for key, field in pairs(geometryFields) do sliderLabels[key] = field[1] .. "##rbprof-" .. key end
+for i, field in ipairs(toggleFields) do toggleLabels[i] = field[2] .. "##rbprof" end
+
+local function edited()
+  editor.version = editor.version + 1
+end
+
+local function restoreDraft(encoded)
+  editor.draft = M.decode(encoded)
+  editor.visibilityPreset = editor.draft.visibility.preset
+  edited()
+  editor.encoded, editor.encodedVersion = encoded, editor.version
+end
+
+local function editorLayout()
+  local id = presetId(editor.draft, editor.size)
+  if editor.layoutVersion ~= editor.version or editor.layoutId ~= id then
+    editor.geometry = layout(editor.draft, id)
+    editor.layoutVersion, editor.layoutId = editor.version, id
+  end
+  return editor.geometry
+end
+
+local function drawPresets(draft)
+  C.section("Raid layout")
+  local useProfiles, changed = ui.Checkbox("Use layout profiles", not draft.legacy)
+  if changed then draft.legacy = not useProfiles; edited() end
+  if draft.legacy then C.note("Using your existing raid bar layout.", "muted") end
+  local selected = choose("Layout preset##rbprofile", draft.selected, presetIds, presetLabels)
+  if selected ~= draft.selected then
+    draft.selected, draft.automatic, draft.legacy = selected, false, false
+    edited()
+  end
+  local automatic, toggled = ui.Checkbox("Auto-select by raid size", draft.automatic)
+  if toggled then draft.automatic, draft.legacy = automatic, false; edited() end
+  if draft.automatic then
+    for i, tier in ipairs(tiers) do
+      local nextId = choose(tierLabels[i], draft.sizes[tier[1]], presetIds, presetLabels)
+      if nextId ~= draft.sizes[tier[1]] then
+        draft.sizes[tier[1]], draft.legacy = nextId, false
+        edited()
+      end
+    end
+  end
+end
+
+local function changeLayout(draft, id, key, value)
+  local inherited = presets[id][key]
+  if inherited == nil then inherited = baseLayout[key] end
+  local override = draft.layouts[id] or {}
+  if value == inherited then override[key] = nil else override[key] = value end
+  draft.layouts[id] = next(override) and override or nil
+  draft.legacy = false
+  edited()
+end
+
+local function drawLayout(draft)
+  local geometry = editorLayout()
+  local id = geometry.id
+  C.section("Layout overrides", geometry.label)
+  for _, key in ipairs(layoutFields) do
+    local field = geometryFields[key]
+    if field then
+      local label = sliderLabels[key]
+      if key == "columns" then
+        label = geometry.grouped and "Subgroups per row##rbprof-columns" or "Members per row##rbprof-columns"
+      end
+      local value, changed = ui.SliderInt(label, geometry[key], field[2], field[3])
+      if changed then changeLayout(draft, id, key, value) end
+    end
+  end
+  local sort = choose("Member order##rbprof", geometry.sort, sorts, sortLabels)
+  if sort ~= geometry.sort then changeLayout(draft, id, "sort", sort) end
+  for i, field in ipairs(toggleFields) do
+    local value, changed = ui.Checkbox(toggleLabels[i], geometry[field[1]])
+    if changed then changeLayout(draft, id, field[1], value) end
+  end
+  local healthStyle = choose("Health appearance##rbprof", draft.healthStyle, styles, styleLabels)
+  if healthStyle ~= draft.healthStyle then draft.healthStyle = healthStyle; edited() end
+  if C.button("Reset layout edits##rbprof", 0, false, draft.layouts[id] ~= nil) then
+    draft.layouts[id] = nil
+    edited()
+  end
+end
+
+local function matchesVisibilityPreset(config, id)
+  if id == "custom" then return false end
+  local preset = newVisibility(id)
+  if config.presence ~= preset.presence or config.fallback ~= preset.fallback or #config.rules ~= #preset.rules then
+    return false
+  end
+  for index, rule in ipairs(config.rules) do
+    local expected = preset.rules[index]
+    if rule.condition ~= expected.condition or rule.action ~= expected.action or rule.value ~= expected.value then
+      return false
+    end
+  end
+  return true
+end
+
+local function drawRules(draft)
+  local config = draft.visibility
+  local selected = choose("Visibility preset##rbprof", config.preset, visibilityIds, visibilityLabels)
+  if selected ~= config.preset then
+    editor.visibilityPreset = selected
+    if selected == "custom" then
+      config.preset = "custom"
+    else
+      config = newVisibility(selected)
+      draft.visibility = config
+    end
+    edited()
+  end
+  local changed = false
+  local presence = choose("Show raid bars##rbprof", config.presence, presences, presenceLabels)
+  if presence ~= config.presence then config.presence, changed = presence, true end
+  C.note("The first matching rule decides what happens to a member.", "muted")
+  local from, to, remove
+  for index, rule in ipairs(config.rules) do
+    ui.PushID(index)
+    C.section(ruleTitles[index])
+    local condition = choose("Condition##rbrule", rule.condition, ruleIds, ruleLabels)
+    if condition ~= rule.condition then
+      local bounds = ruleBounds[condition]
+      rule.condition, rule.value, changed = condition, bounds and bounds[3] or nil, true
+    end
+    local bounds = ruleBounds[condition]
+    if bounds then
+      local label = condition == "group" and "Subgroup number##rbrule" or "Health below (%)##rbrule"
+      local value, moved = ui.SliderInt(label, rule.value, bounds[1], bounds[2])
+      if moved then rule.value, changed = value, true end
+    end
+    local action = choose("Action##rbrule", rule.action, actions, actionLabels)
+    if action ~= rule.action then rule.action, changed = action, true end
+    if C.button("Move up##rbrule", 0, false, index > 1) then from, to = index, index - 1 end
+    ui.SameLine()
+    if C.button("Move down##rbrule", 0, false, index < #config.rules) then from, to = index, index + 1 end
+    ui.SameLine()
+    if C.button("Remove##rbrule", 0, false, true) then remove = index end
+    ui.PopID()
+  end
+  if remove then
+    table.remove(config.rules, remove)
+    changed = true
+  elseif from then
+    config.rules[from], config.rules[to] = config.rules[to], config.rules[from]
+    changed = true
+  end
+  if C.button("Add rule##rbprof", 0, false, #config.rules < maxRules) then
+    config.rules[#config.rules + 1] = {condition = "low-health", action = "show", value = 65}
+    changed = true
+  end
+  ui.SameLine()
+  if C.button("Clear rules##rbprof", 0, false, #config.rules > 0) then config.rules, changed = {}, true end
+  local fallback = choose("If no rule matches##rbprof", config.fallback, actions, actionLabels)
+  if fallback ~= config.fallback then config.fallback, changed = fallback, true end
+  if changed then
+    config.preset = matchesVisibilityPreset(config, editor.visibilityPreset) and editor.visibilityPreset or "custom"
+    edited()
+  end
+end
+
+local function updatePreview()
+  if editor.previewVersion == editor.version and editor.previewSize == editor.size and editor.previewCombat == editor.combat then
+    return
+  end
+  editor.previewVersion, editor.previewSize, editor.previewCombat = editor.version, editor.size, editor.combat
+  local draft = editor.draft
+  editor.previewVisible = M.show(draft, editor.combat)
+  if not editor.previewVisible then return end
+  local geometry = not draft.legacy and editorLayout()
+  editor.previewLabel = geometry and geometry.label or "Existing raid bar layout"
+  editor.previewDetail = geometry and (geometry.width .. " x " .. geometry.height .. " px  |  " .. geometry.columns ..
+    (geometry.grouped and " subgroups per row" or " members per row"))
+  for i, row in ipairs(samples) do editor.previewModes[i] = M.visibility(draft, row, 1) end
+end
+
+local function drawPreview()
+  C.section("Sample raid")
+  editor.size = choose("Raid size##rb-preview", editor.size, sizeChoices, sizeLabels)
+  editor.combat = ui.Checkbox("Preview in combat##rb-preview", editor.combat)
+  updatePreview()
+  if not editor.previewVisible then
+    C.note("The overlay is hidden in this sample.", "muted")
+    return
+  end
+  C.note(editor.previewLabel, "gold")
+  C.note(editor.previewDetail, "muted")
+  for i, row in ipairs(samples) do
+    local shown = editor.previewModes[i]
+    if shown == "hide" then
+      C.note(row.hidden, "muted")
+    else
+      C.gauge(row.name, row.fraction, shown == "dim" and row.dimmed or row.text,
+        shown == "dim" and "muted" or row.color, 18 * editor.scale)
+    end
+  end
+end
+
+local pageDrawers = {drawPresets, drawLayout, drawRules}
+local function drawPage()
+  pageDrawers[editor.page](editor.draft)
+end
+
+local function drawTabs(scale)
+  local width = ui.GetContentRegionAvail()
+  local buttonWidth = math.max(44 * scale, (width - 10 * scale * (#pages - 1)) / #pages)
+  for i, label in ipairs(pages) do
+    if i > 1 then ui.SameLine() end
+    if C.button(label, buttonWidth, i == editor.page, true, 30 * scale) then editor.page = i end
+  end
+  ui.Dummy(0, 3 * scale)
+end
+
+function M.draw(p, config, revision, _state, scale, onSave)
+  if editor.source ~= config or editor.revision ~= revision then
+    editor.source, editor.revision = config, revision
+    local committed = M.encode(config)
+    if committed ~= editor.saved then editor.message = nil end
+    editor.saved = committed
+    restoreDraft(committed)
+  end
+  editor.scale = scale
+  drawTabs(scale)
+  local width, height = ui.GetContentRegionAvail()
+  if ui.BeginChild("##rbprofiles-body", 0, math.max(1, height - 44 * scale), false) then
+    if width >= 680 * scale then
+      local panelHeight = math.max(1, height - 48 * scale)
+      C.card("raidprofiles-left", width * 0.48, panelHeight, drawPage)
+      ui.SameLine()
+      C.card("raidprofiles-right", 0, panelHeight, drawPreview)
+    else
+      drawPage()
+      drawPreview()
+    end
+  end
+  ui.EndChild()
+
+  if editor.encodedVersion ~= editor.version then
+    editor.encoded, editor.encodedVersion = M.encode(editor.draft), editor.version
+  end
+  local dirty = editor.encoded ~= editor.saved
+  if C.button("Discard draft##rbprof", 0, false, dirty) then
+    restoreDraft(editor.saved)
+    editor.message, dirty = "Draft discarded.", false
+  end
+  ui.SameLine()
+  if C.button("Apply draft##rbprof", 0, true, dirty and math.type(revision) == "integer" and revision > 0) then
+    local encoded = editor.encoded
+    local result = p.raidbars("presentation_set", encoded, revision)
+    if result and (result.ok == 1 or result.ok == true) then
+      editor.saved, editor.message = encoded, "Raid presentation applied."
+      if onSave then onSave(M.decode(encoded), encoded) end
+    else
+      editor.message = result and result.error or "Raid presentation could not be saved."
+    end
+  end
+  if editor.message then C.note(editor.message, "muted") end
+end
+
+return M

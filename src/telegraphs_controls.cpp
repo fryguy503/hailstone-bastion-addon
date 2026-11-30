@@ -207,16 +207,21 @@ int Adapter::ui_callback(void* self,const HailstoneArgs* args,HailstoneOut* out)
 int Adapter::ui(const HailstoneArgs* args,HailstoneOut* out) {
     services::Output result{host_,out}; if (!result.valid()) return 0;
     const auto op = services::argument(host_,args,0,16); if (!op) return 0;
-    preferences_.refresh(host_);
     if (*op == "fallback") {
-        result.begin();
-        result.array("entries");
-        if (selected_ && in_zone_ && HAILSTONE_HOST_HAS(host_, monotonic_ms)) {
+        bool has_output = false;
+        const auto begin_output = [&] {
+            if (has_output) return;
+            result.begin();
+            result.array("entries");
+            has_output = true;
+        };
+        if (selected_ && in_zone_ && session_.active_count() != 0 && HAILSTONE_HOST_HAS(host_, monotonic_ms)) {
             const auto now = host_->monotonic_ms(host_->host);
             const auto tick = static_cast<std::uint32_t>(now);
             const bool fresh = last_frame_clock_ && now >= *last_frame_clock_ && now - *last_frame_clock_ <= 1000;
             const auto write_warning = [&](const RenderMarker& marker, const FallbackWarning* fallback) {
                 const auto& packet = marker.packet;
+                begin_output();
                 result.begin();
                 result.number("id", packet.id);
                 result.number("generation", packet.generation);
@@ -240,7 +245,9 @@ int Adapter::ui(const HailstoneArgs* args,HailstoneOut* out) {
                 const auto placement = fallbacks_.find(marker.tag.incarnation);
                 write_warning(marker, fresh && placement != fallbacks_.end() ? &placement->second : nullptr);
             }
-            if (fresh && preferences_.get("enabled")) {
+            const bool optional_placements = fresh && !fallbacks_.empty();
+            if (optional_placements) preferences_.refresh(host_);
+            if (optional_placements && preferences_.get("enabled")) {
                 for (const auto& [incarnation, fallback] : fallbacks_) {
                     (void)incarnation;
                     const auto& marker = fallback.marker;
@@ -250,10 +257,13 @@ int Adapter::ui(const HailstoneArgs* args,HailstoneOut* out) {
                 }
             }
         }
+        if (!has_output && services::argument(host_, args, 1, 7) == "visible") return 0;
+        begin_output();
         result.end();
         result.end();
         return 1;
     }
+    preferences_.refresh(host_);
     if (*op == "command") { const auto line = services::argument(host_,args,1,192); if (line) command(*line); }
     else if (*op == "set") {
         const auto key = services::argument(host_,args,1,16); HailstoneValue value{};

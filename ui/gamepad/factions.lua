@@ -8,6 +8,7 @@ local query,category,page,selected="",0,1,nil
 local filtered,filterKey={},nil
 local sort,ascending="name",true
 local collapsed={}
+local wasActive=false
 local reactionColor={"good","good","good","blue","muted","warn","warn","danger","danger"}
 local function rebuild()
   local chosen={[category]=true}
@@ -37,14 +38,18 @@ local function rebuild()
   end)
 end
 ui.window("Bastion Factions",function()
-  local p=Host.Plugin("bastion")
-  local visibility=p and p.factions and p.factions("visibility")
-  if not visibility or visibility.active~=true then
-    BASTION_UI.factions=false;revision=nil;rows={};categories={};commandSearch=nil;dirty=true
-    query="";category=0;page=1;selected=nil;filtered={};filterKey=nil;collapsed={}
+  local p=Host.FramePlugin()
+  local active,shown=Host.FrameVisibility(p,"factions")
+  if not active then
+    BASTION_UI.factions=false
+    if wasActive then
+      wasActive=false;revision=nil;rows={};categories={};commandSearch=nil;dirty=true
+      query="";category=0;page=1;selected=nil;filtered={};filterKey=nil;collapsed={}
+    end
     return
   end
-  if not visibility.shown and not BASTION_UI.factions then return end
+  wasActive=true
+  if not shown and not BASTION_UI.factions then return end
   local s=p.factions("state",revision);if not s then return end
   if s.search_revision and commandSearch~=s.search_revision then
     commandSearch=s.search_revision;query=s.search or"";page=1;filterKey=nil

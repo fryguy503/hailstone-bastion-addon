@@ -135,6 +135,9 @@ struct Output {
     }
     void number(const char *name, std::int64_t value) const {
         key(name);
+        number(value);
+    }
+    void number(std::int64_t value) const {
         HailstoneValue v{};
         v.kind = HAILSTONE_INT;
         v.i = value;

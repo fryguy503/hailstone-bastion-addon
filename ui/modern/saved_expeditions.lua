@@ -4,13 +4,13 @@ local C=R.C
 BASTION_UI=BASTION_UI or {}
 local selected,review,revision
 ui.window("Bastion Saved Expeditions",function()
-  local p=Host.Plugin("bastion")
-  local visibility=p and p.saved_expeditions and p.saved_expeditions("visibility")
-  if not visibility or visibility.active~=true then
+  local p=Host.FramePlugin()
+  local active,shown=Host.FrameVisibility(p,"saved_expeditions")
+  if not active then
     BASTION_UI.saved_expeditions=false;revision=nil;selected=nil;review=nil
     return
   end
-  if not visibility.shown and not BASTION_UI.saved_expeditions then return end
+  if not shown and not BASTION_UI.saved_expeditions then return end
   local s=p.saved_expeditions("state");if not s then return end
   if revision~=s.revision then selected=nil;review=nil;revision=s.revision end
   if not s.shown and not BASTION_UI.saved_expeditions then return end

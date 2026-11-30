@@ -1,5 +1,6 @@
 -- SPDX-License-Identifier: MIT
 local R=dofile("lib/citadel_received.lua")
+local Host=dofile("lib/bastion_host.lua")
 local C=R.C
 local M={}
 local localCommands={
@@ -82,7 +83,10 @@ function M.draw(p,frame)
   local line=commandLine(row);C.note(line,"blue")
   if C.button("Copy command",0,false,ui.SetClipboardText~=nil)then ui.SetClipboardText(line)end
   if row.local_command then
-    if row.tool and row.tool~=""then ui.SameLine();if C.button("Open command tool",0,true)then p.citadel("open",row.tool)end end
+    if row.tool and row.tool~=""then
+      ui.SameLine()
+      if C.button("Open command tool",0,true)then p.citadel("open",row.tool);Host.InvalidateVisibility()end
+    end
     C.note("Copy this local command into chat, or open its tool.","muted")
   elseif prepared then
     if prepared.name~=row.name or prepared.arguments~=arguments then prepared=nil

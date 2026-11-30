@@ -101,6 +101,7 @@ struct Rig {
     std::size_t anchor_queries = 0;
     HailstoneUiFn fallback_ui = nullptr;
     void* fallback_ui_context = nullptr;
+    bool visible_fallback = false;
     std::string config_path;
     std::map<std::uint32_t, HailstoneWorldAnchor> actors;
     std::function<int(float, float, float, float&)> sample = [](float, float, float probe, float& z) {
@@ -518,10 +519,10 @@ void failed_world_warning_reaches_hud_without_proof() {
         rig.fallback_ui_context = user;
         return 1;
     };
-    r.api.arg = [](void*, const HailstoneArgs*, std::size_t n, HailstoneValue* value) {
-        if (n) return 0;
+    r.api.arg = [](void* context, const HailstoneArgs*, std::size_t n, HailstoneValue* value) {
+        if (n > 1 || (n == 1 && !static_cast<Rig*>(context)->visible_fallback)) return 0;
         value->kind = HAILSTONE_STRING;
-        value->s = "fallback";
+        value->s = n == 0 ? "fallback" : "visible";
         return 1;
     };
     r.api.out_begin_array = [](void*, HailstoneOut*) {};
@@ -535,28 +536,32 @@ void failed_world_warning_reaches_hud_without_proof() {
     };
     r.addon->initialize();
     r.connect();
+    const auto poll = [&](bool visible_only = false, bool expected_output = true) {
+        r.visible_fallback = visible_only;
+        FallbackOutput capture;
+        check(r.fallback_ui != nullptr, "Fallback HUD query was not registered");
+        const bool published = r.fallback_ui(r.fallback_ui_context, reinterpret_cast<const HailstoneArgs*>(&r),
+                                              reinterpret_cast<HailstoneOut*>(&capture)) != 0;
+        check(published == expected_output, "Fallback HUD query returned an unexpected result");
+        return capture;
+    };
+    check(poll(true, false).tables == 0 && poll().tables == 1, "Idle fallback marshaled a table in visible-only mode");
     auto optional = circle();
     optional[9] = std::byte{0};
     r.incoming(optional);
     r.sample = [](float, float, float, float&) { return HAILSTONE_WORLD_MISSING; };
     r.now += 16; r.frame(); r.finish(r.serial); r.addon->pulse();
-    const auto poll = [&]() {
-        FallbackOutput capture;
-        check(r.fallback_ui && r.fallback_ui(r.fallback_ui_context, reinterpret_cast<const HailstoneArgs*>(&r),
-                                             reinterpret_cast<HailstoneOut*>(&capture)),
-              "Fallback HUD query was not callable");
-        return capture;
-    };
-    const auto failed = poll();
+    const auto failed = poll(true);
     check(r.submissions.empty() && r.count(tel::Action::Presented) == 0 && failed.tables == 2 &&
           failed.text.at("reason") == "terrain" && failed.numbers.at("id") == 42 &&
           failed.numbers.at("remaining_ms") > 0 && !failed.numbers.contains("distance"),
           "A valid optional warning without terrain did not reach the HUD, reported camera distance, or earned proof");
     r.incoming(control(tel::Action::Cancel, 42, 4));
     check(poll().tables == 1, "A cancelled warning stayed visible in the HUD before the next world frame");
+    check(poll(true, false).tables == 0, "A stale optional fallback marshaled an empty table");
 
     r.incoming(circle(43));
-    const auto immediate = poll();
+    const auto immediate = poll(true);
     check(immediate.tables == 2 && immediate.numbers.at("id") == 43 && !immediate.text.contains("reason"),
           "A required HUD warning waited for a failed ground render");
     r.now += 1500;

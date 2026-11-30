@@ -17,6 +17,8 @@ class Adapter {
     bool resume(std::uint64_t revision, std::uint32_t dz, std::string_view uuid);
     bool fresh() const;
     bool pending() const { return pending_ != 0; }
+    bool active() const { return selected_ && in_game_; }
+    bool shown() const { return shown_; }
     std::uint64_t revision() const { return revision_; }
     const std::vector<Entry> &entries() const { return entries_; }
 

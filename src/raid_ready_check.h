@@ -25,6 +25,11 @@ private:
         bool in_raid;
         bool operator==(const Context&) const = default;
     };
+    struct DisplayState {
+        std::uint32_t remaining_seconds;
+        bool available, in_raid;
+        bool operator==(const DisplayState&) const = default;
+    };
 
     void reset();
     void observe(bool force = false);
@@ -39,6 +44,8 @@ private:
     bool selected_ = false, in_game_ = false;
     std::optional<Context> context_;
     std::optional<Snapshot> snapshot_;
+    std::optional<DisplayState> display_;
+    std::int64_t display_revision_ = 0;
     uint64_t now_ = 0, received_at_ = 0;
     uint64_t next_observation_ = 0, next_hello_ = 0, next_action_ = 0;
 };

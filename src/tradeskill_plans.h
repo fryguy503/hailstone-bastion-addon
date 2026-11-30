@@ -17,6 +17,8 @@ class Adapter {
     void pulse();
     bool packet(std::uint16_t opcode, const void *data, std::size_t size);
     bool open();
+    bool active() const { return peer_ && in_game_; }
+    bool shown() const { return shown_; }
 
   private:
     using Json = nlohmann::json;

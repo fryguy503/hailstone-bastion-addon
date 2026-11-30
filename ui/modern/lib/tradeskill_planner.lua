@@ -738,9 +738,15 @@ function Planner.register(frame)
   local view, previousScope, lastShown = newView(), nil, false
   local cachedState, cachedRevision
   ui.window("Bastion Tradeskill Plans", function()
-    local plugin = Host.Plugin("bastion")
+    local plugin = Host.FramePlugin()
+    local visibility
+    if not previousScope and not view.pin then
+      local active, shown, legacy = Host.FrameVisibility(plugin, "tradeskill_plans")
+      if not active or not shown then return end
+      visibility = legacy
+    end
     local action = plugin and plugin.tradeskill_plans
-    local visibility = action and action("visibility")
+    visibility = visibility or (action and action("visibility"))
     local scope = visibility and visibility.scope
     if not visibility or not visibility.active or type(scope) ~= "string" or scope == "" then
       -- Keep the pin and local edits while zoning. Never draw or retain a cached

@@ -46,7 +46,8 @@ local function launchers(p,entries)
   local hints=width>=buttonWidth+hintWidth+12*R.s
   for _,entry in ipairs(entries)do
     if C.button(entry[1],hints and buttonWidth or width,false,true,math.max(28*R.s,height+10*C.scale()))then
-      if entry[2]=="raid_ready_check"then BASTION_UI.raid_ready_check=true else p.citadel("open",entry[2])end
+      if entry[2]=="raid_ready_check"then BASTION_UI.raid_ready_check=true
+      else p.citadel("open",entry[2]);Host.InvalidateVisibility()end
     end
     C.tooltip(entry[3])
     if hints then ui.SameLine();C.note(entry[3],"muted")end
@@ -108,17 +109,18 @@ local function settings(p,s)
   Integrity.draw(p,C)
 end
 ui.window("Bastion",function()
-  local p=Host.Plugin("bastion");local s=p and p.citadel and p.citadel("visibility")
-  MapFilters.sync(p,s)
-  if not s or not s.active then Commands.reset();return end
+  local p=Host.FramePlugin()
+  local active,shown=Host.FrameVisibility(p,"citadel")
+  MapFilters.sync(p,active)
+  if not active then lastOpen=nil;Commands.reset();return end
+  if not shown then return end
+  local s=p.citadel("state")
+  if not s or not s.active or not s.shown then return end
   if lastOpen~=s.open_revision then
     lastOpen=s.open_revision
     if s.panel=="commands"then page=3 elseif s.panel=="settings"then page=2 elseif s.panel=="tools"or s.panel=="general"or s.panel=="firefell"then page=1 end
     if s.panel=="raidbars"or s.panel=="citadel_follow"or s.panel=="telegraphs"or s.panel=="gear_score"then BASTION_UI[s.panel]=true end
   end
-  if not s.shown then return end
-  s=p.citadel("state")
-  if not s or not s.active or not s.shown then return end
   local visible,open=R.begin("Bastion",page==3 and 1100 or 900,page==3 and 820 or page==2 and 740 or 640)
   if visible then
     ui.PushStyleVar(ui.StyleVar.ItemSpacing,8*C.scale(),5*C.scale())

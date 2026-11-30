@@ -1,5 +1,14 @@
 # Changes
 
+## 0.1.0-preview.25
+
+- Add nine raid layouts for up to 72 players in Modern and Gamepad, including Hailstone Default,
+  Super Compact, and No Titles. Choose a layout manually or assign layouts to four raid-size ranges.
+- Add per-character visibility presets and ordered rules that show, dim, or hide members.
+- Register Bastion Raid Bars with the Modern Unit Frame Manager on compatible Hailstone clients.
+- Reduce Lua allocations in raid bars, Ready Check, and hidden Bastion windows. Raid bars reuse roster
+  data and apply changed vitals in place. Ready Check reuses unchanged reports.
+
 ## 0.1.0-preview.24
 
 - Fix `/twist` stalling after the first Bard song on Hailstone 0.7.4-bastion.8.

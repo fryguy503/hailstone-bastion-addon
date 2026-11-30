@@ -350,6 +350,7 @@ int Adapter::ui(const HailstoneArgs* args, HailstoneOut* out) {
     const Output result{host_, out};
     if (!action || !result.valid()) return 0;
     if (*action == "window") {
+        if (!shown_ && services::argument(host_, args, 1, 7) == "visible") return 0;
         result.begin();
         result.boolean("shown", shown_);
         result.boolean("connected", context_.has_value());

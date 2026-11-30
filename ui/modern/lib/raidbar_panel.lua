@@ -3,6 +3,7 @@ local M={page=1,rule=1,message="",priority=nil,member=nil,delegate_member=nil}
 local classes={"WAR","CLR","PAL","RNG","SHD","DRU","MNK","BRD","ROG","SHM","NEC","WIZ","MAG","ENC","BST","BER"}
 local function set(p,key,value)
  local r=p.raidbars("set",key,value);M.message=r and r.ok==1 and ""or r and r.error or "The setting could not be saved."
+ if M.invalidate then M.invalidate()end
 end
 local function toggle(p,s,key,label)
  local v,changed=ui.Checkbox(label.."##rb:"..key,s[key]==1);if changed then set(p,key,v and 1 or 0)end
@@ -200,12 +201,18 @@ local function management(p,state,s,scale)
  ui.EndDisabled()
  if state.manage_supported~=1 then C.note("This client does not expose native raid management.","warn")end
 end
-function M.draw(p,state,scale,framed)
+local legacyPages={"Overview","Layout","Class rules","Manage"}
+local profilePages={"Overview","Layout","Class rules","Manage","Presets & visibility"}
+function M.draw(p,state,scale,framed,profile,revision)
  scale=scale or C.scale();local s=state.settings or {}
  if M.prioritySource~=s.priority then M.priority=s.priority;M.prioritySource=s.priority end
  if framed then C.field("Raid overlay",s.enabled==1 and "On"or "Off","gold")
  else C.header("Raid bars","Health, pets and class layouts",s.enabled==1 and "OVERLAY ON"or "OVERLAY OFF")end
-  M.page=C.tabs("rb-page",{"Overview","Layout","Class rules","Manage"},M.page)
+  M.page=C.tabs("rb-page",profile and profilePages or legacyPages,M.page)
+ if M.page==5 and profile then
+  M.profiles.draw(p,profile,revision,state,scale,M.invalidate)
+  return
+ end
  local width,height=ui.GetContentRegionAvail();local body=math.max(100*scale,height-44*scale)
  ui.PushStyleVar(ui.StyleVar.FramePadding,6*scale,2*scale);ui.PushStyleVar(ui.StyleVar.ItemSpacing,8*scale,3*scale)
  C.split("##rb-dashboard",width*.5,body,function()

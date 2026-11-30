@@ -17,6 +17,7 @@ class Adapter {
     bool export_file(std::string_view filename = {});
     bool fresh() const;
     bool pending() const { return request_ != 0; }
+    bool active() const { return selected_ && in_game_; }
     bool shown() const { return shown_; }
     std::string_view search() const { return search_; }
     std::uint64_t revision() const { return revision_; }

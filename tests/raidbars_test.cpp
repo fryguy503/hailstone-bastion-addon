@@ -11,7 +11,7 @@
 #include <utility>
 
 struct HailstoneArgs { std::vector<HailstoneValue> values; };
-struct Node { std::string text;std::int64_t integer=0;std::map<std::string,Node> fields;std::vector<Node> array;bool is_array=false; };
+struct Node { std::string text;std::int64_t integer=0;std::map<std::string,Node> fields;std::vector<Node> array;bool is_array=false;int kind=0; };
 struct HailstoneOut { Node root;std::vector<Node*> stack;std::string key; };
 namespace {
 unsigned checks=0;
@@ -23,6 +23,7 @@ Node& next(HailstoneOut& out){
 }
 HailstoneValue text(const char* value){HailstoneValue out{};out.kind=HAILSTONE_STRING;out.s=value;return out;}
 HailstoneValue number(std::int64_t value){HailstoneValue out{};out.kind=HAILSTONE_INT;out.i=value;return out;}
+HailstoneValue boolean(bool value){HailstoneValue out{};out.kind=HAILSTONE_BOOL;out.i=value;return out;}
 struct Host {
     PluginHostApi api{};HailstonePlayer player{};std::vector<HS_BulkRaidData> members;std::map<std::uint32_t,HailstoneSpawn> actors;
     unsigned selected=0,moved=0;std::uint32_t selected_id=0;bool active=true,native_moves=true;std::vector<std::string> commands;
@@ -31,6 +32,7 @@ struct Host {
     std::uint32_t capabilities=HAILSTONE_CAP_READ|HAILSTONE_CAP_CHAT;
     HailstoneUiFn function=nullptr;void* user=nullptr;
     HailstoneUiFn stock_function=nullptr;void* stock_user=nullptr;
+    HailstoneUiFn flags_function=nullptr;void* flags_user=nullptr;
     bool accept_stock_function=true;
     bool directory_available=true,server_available=true;
     std::uint64_t context=71;
@@ -85,14 +87,17 @@ struct Host {
         api.do_command=[](void* h,const char* line){static_cast<Host*>(h)->commands.emplace_back(line);};
         api.add_ui_function=[](void* h,const char* name,HailstoneUiFn fn,void* callback_user){auto& fixture=*static_cast<Host*>(h);
             if(std::string_view(name)=="raidbars"){fixture.function=fn;fixture.user=callback_user;}
+            else if(std::string_view(name)=="raidbar_flags"){fixture.flags_function=fn;fixture.flags_user=callback_user;}
             else{check(std::string_view(name)=="raid_manager_action","wrong UI function");if(!fixture.accept_stock_function)return 0;fixture.stock_function=fn;fixture.stock_user=callback_user;}return 1;};
         api.remove_ui_function=[](void* h,const char* name){auto& fixture=*static_cast<Host*>(h);
-            if(std::string_view(name)=="raidbars")fixture.function=nullptr;else fixture.stock_function=nullptr;};
+            if(std::string_view(name)=="raidbars")fixture.function=nullptr;
+            else if(std::string_view(name)=="raidbar_flags")fixture.flags_function=nullptr;
+            else fixture.stock_function=nullptr;};
         api.arg=[](void*,const HailstoneArgs* args,std::size_t i,HailstoneValue* out){if(i>=args->values.size())return 0;*out=args->values[i];return 1;};
         api.out_begin_table=[](void*,HailstoneOut* out){out->stack.push_back(&next(*out));};
         api.out_begin_array=[](void*,HailstoneOut* out){auto& node=next(*out);node.is_array=true;out->stack.push_back(&node);};
         api.out_key=[](void*,HailstoneOut* out,const char* key){out->key=key;};
-        api.out_value=[](void*,HailstoneOut* out,const HailstoneValue* value){auto& node=next(*out);node.integer=value->i;if(value->kind==HAILSTONE_STRING)node.text=value->s;};
+        api.out_value=[](void*,HailstoneOut* out,const HailstoneValue* value){auto& node=next(*out);node.kind=value->kind;node.integer=value->i;if(value->kind==HAILSTONE_STRING)node.text=value->s;};
         api.out_end=[](void*,HailstoneOut* out){out->stack.pop_back();};
         api.character_config_dir=[](void* h,char* out,std::size_t size){auto& fixture=*static_cast<Host*>(h);++fixture.directory_reads;if(!fixture.directory_available)return 0;const auto p=fixture.path.u8string();if(p.size()>=size)return 0;std::memcpy(out,p.c_str(),p.size()+1);return static_cast<int>(p.size());};
         api.server_info=[](void* h,HailstoneServer* out){if(!static_cast<Host*>(h)->server_available)return 0;*out={};out->size=sizeof(*out);return 1;};
@@ -100,6 +105,9 @@ struct Host {
     }
     ~Host(){std::error_code error;std::filesystem::remove_all(cleanup_root,error);}
     Node call(std::initializer_list<HailstoneValue> values){HailstoneArgs args{values};HailstoneOut out;check(function&&function(user,&args,&out)==1,"missing UI result");return out.root;}
+    std::int64_t flags(bool panel=false){HailstoneArgs args;HailstoneOut out;
+        if(panel)args.values.push_back(boolean(true));
+        check(flags_function&&flags_function(flags_user,&args,&out)==1&&out.root.kind==HAILSTONE_INT,"missing scalar raid flags");return out.root.integer;}
     Node stock(const char* action,const char* phase,const char* name="",const char* review_token="",const char* window="RaidWindow"){
         const auto id="bastion.manager."+std::string(action);HailstoneArgs args{{text(window),text(id.c_str()),text(phase),text(name),text(review_token)}};
         HailstoneOut out;check(stock_function&&stock_function(stock_user,&args,&out)==1,"missing stock action result");return out.root;
@@ -172,6 +180,187 @@ void status_polling(){
     adapter.peer(false);
     check(fixture.call({text("status")}).fields.at("available").integer==0,"peer retirement retained light status admission");
 }
+void display_polling(){
+    Host fixture;bastion::raidbars::Adapter adapter;
+    fixture.player.in_raid=0;fixture.active=false;
+    adapter.set_host(&fixture.api);adapter.initialize();adapter.peer(true);adapter.game_state(GAMESTATE_INGAME);
+    for(unsigned i=0;i<120;++i)check(fixture.flags()==1,"out-of-raid flags did not stay lightweight");
+    check(fixture.directory_reads==0&&fixture.roster_reads==0&&fixture.spawn_reads==0&&fixture.walk_reads==0,
+          "idle flags touched settings, roster or actors");
+    fixture.player.in_raid=1;fixture.active=true;
+    check((fixture.flags()&11)==11,"joining a raid was not visible to the next flags poll");
+    const auto bulk=fixture.api.get_raid_data_bulk;
+    fixture.api.get_raid_data_bulk=nullptr;
+    check(fixture.flags()==2,"ready check lost actual raid membership without bulk raid bars support");
+    fixture.api.get_raid_data_bulk=bulk;
+    const auto first=fixture.call({text("state")});
+    const auto version=first.fields.at("display_revision").integer;
+    const auto reads=fixture.roster_reads;
+    const auto unchanged=fixture.call({text("state"),number(version)});
+    check(unchanged.kind==HAILSTONE_BOOL&&unchanged.integer==0&&unchanged.fields.empty(),"unchanged state emitted a Lua table");
+    check(fixture.roster_reads==reads+1,"active raid display skipped a fresh roster observation");
+    fixture.actors.at(2).hp_percent=34;
+    const auto changed=fixture.call({text("state"),number(version)});
+    check(changed.fields.at("display_revision").integer!=version&&
+          changed.fields.at("roster_revision").text==first.fields.at("roster_revision").text,
+          "fresh health did not refresh display or incorrectly retired raid actions");
+    fixture.members[1].group=1;
+    const auto moved=fixture.call({text("state"),number(changed.fields.at("display_revision").integer)});
+    check(moved.fields.at("roster_revision").text!=changed.fields.at("roster_revision").text&&
+          moved.fields.at("display_revision").integer!=changed.fields.at("display_revision").integer,
+          "moving a member kept old rows or raid action authorization");
+    check(fixture.call({text("select"),text(changed.fields.at("roster_revision").text.c_str()),number(2),text("20")})
+          .fields.at("ok").integer==0,"an old presentation authorized a target request after moving a raid member");
+    fixture.members.pop_back();
+    const auto removed=fixture.call({text("state"),number(moved.fields.at("display_revision").integer)});
+    check(removed.fields.at("roster_members").array.size()==2&&
+          removed.fields.at("roster_revision").text!=moved.fields.at("roster_revision").text,
+          "removing a member retained the old roster or its action authorization");
+    fixture.capabilities=HAILSTONE_CAP_READ;
+    check((fixture.flags()&8)==0,"revoked manager permissions remained in presentation flags");
+    adapter.begin_zone();
+    check(fixture.flags()==0,"begin-zone kept the active raid visible before player observation caught up");
+    adapter.shutdown();check(!fixture.flags_function,"shutdown leaked the raid flags callback");
+}
+void vital_deltas(){
+    Host fixture;bastion::raidbars::Adapter adapter;
+    fixture.members[0].group=-1;
+    HailstoneSpawn pet{};pet.size=sizeof(pet);pet.id=8;pet.incarnation=80;pet.owner_id=2;pet.is_npc=1;
+    std::memcpy(pet.name,"Pet",4);fixture.actors.emplace(pet.id,pet);
+    adapter.set_host(&fixture.api);adapter.initialize();adapter.peer(true);adapter.game_state(GAMESTATE_INGAME);
+    for(const auto* setting : {"show_all","show_pets","combine_pets","clickable"})
+        check(fixture.call({text("set"),text(setting),number(1)}).fields.at("ok").integer==1,"prepare nested pet delta fixture");
+    check(fixture.call({text("set"),text("clickthrough"),number(0)}).fields.at("ok").integer==1,"enable target fixture");
+    const auto first=fixture.call({text("state")});
+    check(first.fields.at("raid_count").integer==3&&first.fields.at("local_group").integer==0,
+          "full state omitted raw raid size or ungrouped local player");
+    std::int64_t index=0, member_index=0, pet_index=0;
+    for(const auto& row:first.fields.at("rows").array) {
+        ++index;
+        if(row.fields.at("spawn_id").integer==2)member_index=index;
+        for(const auto& child:row.fields.at("pets").array){
+            ++index;
+            if(child.fields.at("spawn_id").integer==8)pet_index=index;
+        }
+    }
+    check(member_index>0&&pet_index==member_index+1,"nested pet fixture did not produce depth-first rows");
+    const auto previous=first.fields.at("display_revision").integer;
+    auto& member=fixture.actors.at(2);member.hp_percent=45;member.mana_percent=100;
+    member.observation_flags|=HAILSTONE_SPAWN_MANA_KNOWN;
+    fixture.actors.at(8).observation_flags=HAILSTONE_SPAWN_HP_KNOWN;
+    const auto delta=fixture.call({text("state"),number(previous),boolean(true)});
+    const auto& updates=delta.fields.at("vitals").array;
+    const auto current=delta.fields.at("display_revision").integer;
+    check(current!=previous&&delta.fields.size()==2&&updates.size()==4&&
+          updates[0].integer==member_index&&updates[1].integer==(45|(100<<7)|(127<<14))&&
+          updates[2].integer==pet_index&&updates[3].integer==(0|(127<<7)|(127<<14)),
+          "vital delta omitted DFS identity or confused known zero and unavailable values");
+    check(fixture.call({text("state"),number(current),boolean(true)}).kind==HAILSTONE_BOOL,
+          "an unchanged display did not reuse the client's revision");
+    const auto stale=fixture.call({text("state"),number(previous),boolean(true)});
+    check(stale.fields.contains("rows")&&stale.fields.at("display_revision").integer==current&&
+          stale.fields.at("roster_revision").text==first.fields.at("roster_revision").text,
+          "stale revision received an incompatible delta or vitals changed raid authorization");
+    check(fixture.call({text("select"),text(first.fields.at("roster_revision").text.c_str()),number(2),text("20")})
+          .fields.at("ok").integer==1,"unchanged actor identity became untargetable after a delta");
+    fixture.members[0].group=2;
+    fixture.actors.at(2).hp_percent=40;
+    const auto moved=fixture.call({text("state"),number(current),boolean(true)});
+    check(moved.fields.contains("rows")&&!moved.fields.contains("vitals")&&moved.fields.at("local_group").integer==3,
+          "changed subgroup sent a vitals-only delta or stale local group");
+    check(fixture.call({text("set"),text("mana"),number(1)}).fields.at("ok").integer==1,"prepare display settings change");
+    fixture.actors.at(2).hp_percent=39;
+    const auto changed=fixture.call({text("state"),number(moved.fields.at("display_revision").integer),boolean(true)});
+    check(changed.fields.contains("rows")&&changed.fields.at("settings").fields.at("mana").integer==1,
+          "a changed legacy setting was omitted from the state");
+    fixture.actors.at(2).hp_percent=38;
+    check(fixture.call({text("state"),number(changed.fields.at("display_revision").integer)})
+          .fields.contains("rows"),"legacy consumer received an unsolicited delta");
+}
+void presentation_persistence(){
+    Host fixture;bastion::raidbars::Adapter adapter;
+    fixture.path=fixture.cleanup_root/"profile-a";
+    fixture.player.in_raid=0;fixture.active=false;
+    adapter.set_host(&fixture.api);adapter.initialize();adapter.peer(true);adapter.game_state(GAMESTATE_INGAME);
+    check(fixture.flags()==1&&fixture.directory_reads==0,"hidden settings eagerly resolved a profile");
+    const auto first_flags=fixture.flags(true);
+    const auto first=first_flags>>4;
+    check(first>0&&(first_flags&15)==1&&fixture.directory_reads==1&&
+          fixture.call({text("presentation")}).text.empty()&&fixture.roster_reads==0,
+          "visible settings did not load a signed-safe empty revision without a roster read");
+    check(fixture.call({text("set"),text("threshold"),number(42)}).fields.at("ok").integer==1,"seed downgrade-safe legacy settings");
+    const auto original_file=fixture.path/"raidbars.cfg";
+    const auto original=contents(original_file);
+    const auto layout_a=fixture.path/"raidbars-layout.cfg";
+    const auto save=[&](const char* blob,std::int64_t expected){
+        return fixture.call({text("presentation_set"),text(blob),number(expected)}).fields.at("ok").integer==1;
+    };
+    const char* profile_a="RP1|preset=ledger|t=#ABCDEF,d:6";
+    check(!fixture.call({text("presentation_set"),text(profile_a)}).fields.at("ok").integer&&
+          !save("RP1\nx",first)&&!save("RP1|x={}",first)&&
+          !save(("RP1|"+std::string(4093,'A')).c_str(),first)&&!std::filesystem::exists(layout_a),
+          "unversioned, unsafe or oversized data wrote a layout file");
+    check(save(profile_a,first)&&contents(layout_a)==profile_a&&contents(original_file)==original,
+          "valid profile failed to persist independently of legacy Raid Bars settings");
+    const auto saved=fixture.flags()>>4;
+    check(saved>first&&fixture.call({text("presentation")}).text==profile_a&&!save("RP1|x=1",first)&&contents(layout_a)==profile_a,
+          "saved presentation did not invalidate a stale edit");
+
+    fixture.path=fixture.cleanup_root/"profile-b";++fixture.context;
+    const auto layout_b=fixture.path/"raidbars-layout.cfg";
+    check(!save("RP1|x=2",saved)&&!std::filesystem::exists(layout_b)&&contents(layout_a)==profile_a&&
+          fixture.call({text("presentation")}).text.empty(),"a previous character revision wrote another profile");
+    const auto other=fixture.flags(true)>>4;
+    check(other>saved&&save("RP1|x=3",other),"the second profile could not write its own presentation");
+    const auto saved_other=fixture.flags()>>4;
+    auto backup=layout_b;backup+=".previous";
+    std::filesystem::create_directory(backup);
+    std::ofstream(backup/"fixture")<<"backup blocker";
+    check(!save("RP1|x=4",saved_other)&&contents(layout_b)=="RP1|x=3"&&fixture.flags()>>4==saved_other&&
+          fixture.call({text("presentation")}).text=="RP1|x=3","a failed replacement changed the active blob or version");
+    fixture.path=fixture.cleanup_root/"profile-a";++fixture.context;
+    check(fixture.call({text("presentation")}).text==profile_a,"returning to the original character did not reload its saved layout");
+    check(save("",fixture.flags(true)>>4)&&contents(layout_a).empty()&&contents(original_file)==original,
+          "reset to defaults changed legacy settings or left a nonempty layout");
+}
+#ifdef _WIN32
+void long_presentation_paths(std::size_t target_length) {
+    Host fixture;
+    bastion::raidbars::Adapter adapter;
+    const auto initial = (fixture.cleanup_root / "a" / "raidbars-layout.cfg").native().size();
+    check(initial <= target_length, "Windows test TEMP cannot fit the target fixture");
+    fixture.path = fixture.cleanup_root / std::string(target_length - initial + 1, 'a');
+    const auto target = fixture.path / "raidbars-layout.cfg";
+    check(target.native().size() == target_length &&
+          (fixture.path / "raidbars-layout.cfg.pending.1").native().size() >= 260 &&
+          (fixture.path / "raidbars-layout.cfg.previous").native().size() >= 260,
+          "Windows fixture did not cross MAX_PATH for sibling files");
+    const auto& native = target.native();
+    const std::filesystem::path io_target = native.starts_with(L"\\\\")
+        ? L"\\\\?\\UNC\\" + native.substr(2) : L"\\\\?\\" + native;
+    auto backup = io_target;
+    backup += ".previous";
+    adapter.set_host(&fixture.api);adapter.initialize();adapter.peer(true);adapter.game_state(GAMESTATE_INGAME);
+    const auto save = [&](const char* value) {
+        const auto revision = fixture.flags(true) >> 4;
+        return fixture.call({text("presentation_set"), text(value), number(revision)}).fields.at("ok").integer == 1;
+    };
+    check(save("RP1|x=1") && contents(io_target) == "RP1|x=1", "long Windows pending file could not be saved");
+    check(save("RP1|x=2") && contents(io_target) == "RP1|x=2", "long Windows backup could not be replaced");
+    const auto reload = [&] {
+        adapter.game_state(GAMESTATE_CHARSELECT);
+        adapter.game_state(GAMESTATE_INGAME);
+        return fixture.call({text("presentation")}).text;
+    };
+    check(reload() == "RP1|x=2", "deep Windows layout could not be loaded after reconnect");
+    // Moving the test-owned file to its backup simulates interruption between the two renames.
+    std::filesystem::rename(io_target, backup);
+    check(reload() == "RP1|x=2", "deep Windows backup could not be used for recovery");
+    check(save("RP1|x=3") && contents(io_target) == "RP1|x=3" && !std::filesystem::exists(backup),
+          "recovered long Windows layout could not complete a new transaction");
+    std::filesystem::remove(io_target);
+}
+#endif
 void manager_requests(){
     Host fixture;bastion::raidbars::Adapter adapter;
     adapter.set_host(&fixture.api);adapter.initialize();adapter.peer(true);adapter.game_state(GAMESTATE_INGAME);
@@ -427,5 +616,11 @@ int main(){try{
     adapter.shutdown();adapter.initialize();adapter.peer(false);adapter.peer(true);
     check(fixture.call({text("state")}).fields["settings"].fields["threshold"].integer==45,"character preferences did not reload");
     adapter.peer(false);check(fixture.call({text("state")}).fields["available"].integer==0,"peer retirement retained roster admission");
-    adapter.shutdown();manager_requests();stock_manager_requests();status_polling();settings_directory_lifetime();std::cout<<"Raid bars: "<<checks<<" checks passed\n";return 0;
+    adapter.shutdown();manager_requests();stock_manager_requests();status_polling();display_polling();
+    vital_deltas();presentation_persistence();settings_directory_lifetime();
+#ifdef _WIN32
+    long_presentation_paths(255);
+    long_presentation_paths(263);
+#endif
+    std::cout<<"Raid bars: "<<checks<<" checks passed\n";return 0;
 }catch(const std::exception& error){std::cerr<<error.what()<<'\n';return 1;}}

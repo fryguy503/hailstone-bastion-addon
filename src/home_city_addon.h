@@ -21,6 +21,7 @@ class Adapter {
     bool pending() const { return pending_ != 0; }
     std::uint64_t revision() const { return revision_; }
     const Response &state() const { return state_; }
+    bool active() const { return selected_ && in_game_; }
     bool shown() const { return shown_; }
     std::uint32_t preselection() const { return preselected_choice_; }
     const std::string &message() const { return message_; }

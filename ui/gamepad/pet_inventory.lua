@@ -39,13 +39,13 @@ local function slot(row,w,h,s,p)
   ui.PopClipRect()
 end
 ui.window("Bastion Pet Inventory",function()
-  local p=Host.Plugin("bastion")
-  local visibility=p and p.pet_inventory and p.pet_inventory("visibility")
-  if not visibility or visibility.active~=true then
+  local p=Host.FramePlugin()
+  local active,shown=Host.FrameVisibility(p,"pet_inventory")
+  if not active then
     BASTION_UI.pet_inventory=false;revision=nil;selected=nil;review=nil;dragSource=nil
     return
   end
-  if not visibility.shown and not BASTION_UI.pet_inventory then return end
+  if not shown and not BASTION_UI.pet_inventory then return end
   local s=p.pet_inventory("state");if not s then return end
   if revision~=s.revision then revision=s.revision;review=nil;dragSource=nil end
   if not s.shown and not BASTION_UI.pet_inventory then return end

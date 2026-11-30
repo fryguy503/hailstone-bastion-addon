@@ -3,6 +3,8 @@
 
 #include "raid_snapshot.h"
 
+#include <chrono>
+
 namespace bastion::ready_check {
 namespace {
 constexpr uint64_t kObserveInterval = 250;
@@ -59,6 +61,7 @@ void Adapter::reset()
 {
     context_.reset();
     snapshot_.reset();
+    display_.reset();
     now_ = received_at_ = 0;
     next_observation_ = next_hello_ = next_action_ = 0;
 }
@@ -89,6 +92,7 @@ void Adapter::observe(bool force)
     if (current != context_) {
         context_ = std::move(current);
         snapshot_.reset();
+        display_.reset();
         received_at_ = next_hello_ = next_action_ = 0;
     }
 }
@@ -133,6 +137,7 @@ bool Adapter::packet(uint16_t opcode, const void* data, std::size_t size)
         snapshot_->phase != Phase::Active && snapshot->phase == Phase::Active) return true;
 
     snapshot_ = std::move(snapshot);
+    display_.reset();
     received_at_ = now_;
     next_hello_ = now_ + kHelloInterval;
     return true;
@@ -196,16 +201,41 @@ int Adapter::ui(const HailstoneArgs* args, HailstoneOut* output)
     const bool available = fresh();
     const bool in_raid = context_ && context_->in_raid;
     const auto phase = available ? snapshot_->phase : Phase::Idle;
+    const auto mode = services::argument(host_, args, 1, 7);
+    const bool visible_only = mode && *mode == "visible";
+    // An empty SDK result becomes nil. The manual panel still needs idle and unavailable states.
+    if (visible_only && (!in_raid || phase == Phase::Idle)) return 1;
     const auto remaining = available ? remaining_ms() : 0;
+    const auto seconds = static_cast<std::uint32_t>((static_cast<uint64_t>(remaining) + 999) / 1000);
+    const bool conditional = visible_only || (mode && *mode == "manual");
+    if (conditional) {
+        // Scope and packet changes retire this cache. Between packets, only the clock and freshness can change.
+        const DisplayState state{seconds, available, in_raid};
+        if (display_ != state) {
+            const auto now = std::chrono::duration_cast<std::chrono::microseconds>(
+                std::chrono::steady_clock::now().time_since_epoch()).count();
+            display_revision_ = std::max<std::int64_t>(display_revision_ + 1, now);
+            display_ = state;
+        }
+        HailstoneValue previous{};
+        if (host_->arg(host_->host, args, 2, &previous) && previous.kind == HAILSTONE_INT &&
+            previous.i == display_revision_) {
+            HailstoneValue unchanged{};
+            unchanged.kind = HAILSTONE_BOOL;
+            host_->out_value(host_->host, output, &unchanged);
+            return 1;
+        }
+    }
     Status own_answer = Status::NoResponse;
     out.begin();
+    if (conditional) out.number("display_revision", display_revision_);
     out.number("available", available);
     out.number("in_raid", in_raid);
     out.number("can_start", available && in_raid && (snapshot_->flags & kLeader));
     out.number("can_respond", available && in_raid && remaining > 0 && (snapshot_->flags & kCanRespond));
     out.string("phase", kPhaseNames[static_cast<uint8_t>(phase)]);
     out.identity("check_id", available ? snapshot_->check_id : 0);
-    out.number("remaining_seconds", (static_cast<uint64_t>(remaining) + 999) / 1000);
+    out.number("remaining_seconds", seconds);
     out.array("members");
     if (available && in_raid) {
         for (const auto& member : snapshot_->members) {

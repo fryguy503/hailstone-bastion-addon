@@ -15,6 +15,7 @@ using namespace citadel_test;
 struct HailstoneArgs { std::vector<HailstoneValue> values; };
 struct HailstoneOut {
     std::string key,panel,status,checksum;
+    std::int64_t scalar=-1;
     bool shown=false,requires_reconnect=false,legacy_submitted=false,accepted=false;
 };
 int legacy_map_policy_read(HailstoneMapPolicy* out,std::size_t prefix) {
@@ -127,6 +128,7 @@ int main() { try {
     h.api.out_begin_table=[](void*,HailstoneOut*) {}; h.api.out_begin_array=[](void*,HailstoneOut*) {}; h.api.out_end=[](void*,HailstoneOut*) {};
     h.api.out_key=[](void*,HailstoneOut* out,const char* key) { out->key=key; };
     h.api.out_value=[](void*,HailstoneOut* out,const HailstoneValue* value) {
+        if(out->key.empty() && value->kind==HAILSTONE_INT) out->scalar=value->i;
         if(out->key=="panel" && value->kind==HAILSTONE_STRING) out->panel=value->s;
         if(out->key=="shown" && value->kind==HAILSTONE_BOOL) out->shown=value->i!=0;
         if(out->key=="status" && value->kind==HAILSTONE_STRING) out->status=value->s;
@@ -135,11 +137,19 @@ int main() { try {
         if(out->key=="legacy_submitted" && value->kind==HAILSTONE_BOOL) out->legacy_submitted=value->i!=0;
         if(out->key=="accepted" && value->kind==HAILSTONE_BOOL) out->accepted=value->i!=0;
     };
+    const auto visibility=[&] {
+        const auto function=h.functions.at("ui_visibility");
+        HailstoneArgs args; HailstoneOut out;
+        check(function.fn(function.self,&args,&out)==1,"shared visibility query failed");
+        return out.scalar;
+    };
+    check((visibility()&0x555)==0x555,"active Bastion session did not expose all six window flags");
     for(const auto* destination:{"settings","commands","tools"}) {
         HailstoneValue operation{},argument{}; operation.kind=argument.kind=HAILSTONE_STRING; operation.s="open"; argument.s=destination;
         HailstoneArgs args{{operation,argument}}; HailstoneOut out;
         const auto function=h.functions.at("citadel"); check(function.fn(function.self,&args,&out)==1,"hub action failed");
         check(out.shown && out.panel==destination,"tool card did not open its destination page");
+        check((visibility()&3)==3,"shared visibility failed to reflect a hub open");
     }
     check(!h.functions.contains("sentinel") && !h.functions.contains("nameplates"),"excluded addon bundled");
     Bytes zone(76); p.opcode=0x5089; p.data=reinterpret_cast<std::uint8_t*>(zone.data()); p.size=zone.size();
@@ -147,6 +157,7 @@ int main() { try {
     p.opcode=0x7d1d; check(!OnPacket(HAILSTONE_STREAM_ZONE,HAILSTONE_IN,&p),"nameplate stream consumed");
     data.assign(560,std::byte{}); text(data,36,"OtherWorld"); p.opcode=0x7ceb; p.data=reinterpret_cast<std::uint8_t*>(data.data()); p.size=data.size();
     OnPacket(HAILSTONE_STREAM_WORLD,HAILSTONE_IN,&p); check(hooks->map_visible(&s,0)==-1,"world switch leaked policy");
+    check(visibility()==0,"world switch leaked shared Bastion visibility");
     check(hooks->command_line("/twist 1 2")==nullptr && hooks->command_line("/fastcamp")==nullptr,
           "server-specific song or camp command survived a world switch");
     check(hooks->command_line("/hcl")==nullptr,"corpse shortcut survived a world switch");

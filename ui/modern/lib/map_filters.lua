@@ -29,10 +29,11 @@ local function services()
   local api=type(hs)=="table"and hs.UI or nil
   local extension=type(api)=="table"and api.extensions or nil
   local map=type(api)=="table"and api.map or nil
-  if type(extension)=="table"and type(extension.RegisterSection)=="function"and
-      type(extension.Remove)=="function"and type(extension.IsRegistered)=="function"and
-      type(map)=="table"and type(map.Policy)=="function"then
-    return extension.RegisterSection,extension.Remove,extension.IsRegistered,map.Policy
+  if type(extension)=="table"and type(map)=="table"then
+    local add,release,isRegistered,policy=extension.RegisterSection,extension.Remove,extension.IsRegistered,map.Policy
+    if type(add)=="function"and type(release)=="function"and type(isRegistered)=="function"and type(policy)=="function"then
+      return add,release,isRegistered,policy
+    end
   end
 end
 local function clear()
@@ -71,9 +72,13 @@ local function callback(version)
     C.pop()
   end
 end
-function M.sync(plugin,state)
+function M.sync(plugin,active)
+  if not active or not plugin or type(plugin.citadel)~="function" then
+    if handle then clear()end
+    return
+  end
   local add,release,isRegistered=services()
-  if not plugin or type(plugin.citadel)~="function"or type(state)~="table"or not state.active or not add then
+  if not add then
     if handle then clear()end
     return
   end

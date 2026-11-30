@@ -20,7 +20,7 @@ See [SDK compatibility](sdk/README.md).
 | Corpse visibility | **Settings → Corpses** or `/hidecorpse` uses Hailstone's character preference. The updated client supports **Always hide**, which also hides your own corpse and corpses that appear later. |
 | Right-click merchant selling | **Off by default.** A deliberate inventory right-click while shopping sells the whole stack using Bastion's protocol. Occupied cursor, bags, unrelated slots and invalid merchant contexts retain the host's guarded behavior. |
 | Maps | **Map controls → Bastion filters** selects group members, raid names, NPCs, merchants, other players and corpses. Tracking permissions and Citadel's reduced planar NPC/corpse range apply. On compatible Hailstone clients, Find lists NPCs marked findable by Bastion and requests the server's path. Older clients keep NPC Find disabled. The latest client can also draw a guide to your current target or a selected Bazaar trader. Self, terrain, labels, pins and other-server stock preferences are preserved. Ordinary unrelated players remain unnamed. |
-| Raid bars | Native Lua group cards or class grid, HP/class filters, class colors/roles, known resource bars, pets, targeting, explicit management, Delegate Raid Manager List/Grant/Revoke controls, edit/resize, scrolling and per-character settings. |
+| Raid bars | Nine layouts for up to 72 members, automatic layouts by raid size, visibility rules, class colors and role markers, known resource bars, pets, targeting, and raid management. Both UI packs save layouts per character. |
 | Raid Ready Check | Server-owned 45-second check with a separate response window and live counts by subgroup. Raid Bars show a status beside each player's HP. |
 | Expedition Journal | `/expeditionjournal` opens Mistmoore, the searchable Bastion Encounter Library, and the Copium tracker. Select a guide for mechanics and role tips. Personal access, replay timers, re-entry, and leader roster checks use matching Bastion quest support. |
 | Tradeskill Plans | `/tradeskillplans` opens the recipe catalog and your linked Bastion account's saved plans. Create a plan, check materials against carried inventory, edit quantities and recipe choices, and pin the checklist while crafting. |
@@ -114,6 +114,15 @@ The stock Raid controls use `hs.UI.extensions` in both UI packs. They list manag
 grant/revoke request for the selected character, including members in another zone. Opening or drawing
 the Raid window sends no command. The server checks actual raid leadership and reports the result
 in chat; client leadership flags are not treated as proof of permission.
+
+Open **Raid Bar Settings → Presets & visibility** to preview and apply a raid layout. Choose one layout
+or assign layouts to the 1–12, 13–30, 31–48, and 49–72 member ranges. The full roster count selects the
+range. Visibility rules run in order and use the first matching Show, Dim, or Hide action. Change the
+layout there and use **Manage** or the stock Raid window for roster actions.
+
+On Modern clients with the Unit Frame Manager, select **Bastion Raid Bars** there to set its position,
+attachment, and visibility. Enable **Use manager geometry** under **Extras** to use the manager's frame
+size and columns. Bastion's own Raid Bar Settings work in both packs.
 
 Open **Bastion → Tools → Raids & adventures → Raid Ready Check** to start or end a check as raid leader.
 Members can change their response until the check closes. The response window works with Raid Bars

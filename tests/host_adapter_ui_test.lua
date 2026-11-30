@@ -11,6 +11,7 @@ local function proxy(value)
 end
 local function load(pack,environment)
   environment.type=type
+  environment.math=math
   return assert(loadfile(root.."/ui/"..pack.."/lib/bastion_host.lua","t",environment))()
 end
 for _,pack in ipairs({"modern","gamepad"})do
@@ -83,6 +84,27 @@ for _,pack in ipairs({"modern","gamepad"})do
     check(host.Plugin("bastion")==nil,"Missing plugin method raised or fabricated an instance")
     check(host.ItemIcon(1)==nil and host.UiAnimation("Absent")==nil,"Missing optional art method raised or fabricated artwork")
   end
+
+  local frame,pluginReads,flagReads,flags=40,0,0,5
+  local live={ui_visibility=function()flagReads=flagReads+1;return flags end}
+  local current=live
+  local frameEnvironment={
+    ui={GetFrameCount=function()return frame end},
+    eq={Plugin=function()pluginReads=pluginReads+1;return current end},
+  }
+  local hub,tool=load(pack,frameEnvironment),load(pack,frameEnvironment)
+  local active,shown=hub.FrameVisibility(hub.FramePlugin(),"citadel")
+  check(active and not shown,"shared hub flags were not decoded")
+  active,shown=tool.FrameVisibility(tool.FramePlugin(),"factions")
+  check(active and not shown and pluginReads==1 and flagReads==1,"two windows did not share frame-level host reads")
+  flags=13;hub.InvalidateVisibility()
+  active,shown=tool.FrameVisibility(tool.FramePlugin(),"factions")
+  check(active and shown and pluginReads==1 and flagReads==2,"same-frame launcher did not refresh visibility")
+  current=nil;frame=frame+1
+  check(hub.FramePlugin()==nil and tool.FramePlugin()==nil and pluginReads==2,"next frame retained an unloaded provider")
+  current={citadel=function()return{active=true,shown=true}end};frame=frame+1
+  active,shown=hub.FrameVisibility(hub.FramePlugin(),"citadel")
+  check(active and shown and pluginReads==3,"a reloaded legacy provider did not fall back to its visibility method")
 end
 local function contents(pack)
   local file=assert(io.open(root.."/ui/"..pack.."/lib/bastion_host.lua","rb"))

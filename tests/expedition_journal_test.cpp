@@ -105,8 +105,10 @@ struct Rig : citadel_test::Host {
 void snapshots() {
     Rig rig;
     check(!rig.journal.open(), "opened on another world");
+    check(rig.call({"window", "visible"}, false).is_null() && rig.call({"window"})["shown"] == false,
+          "hidden visibility query serialized a journal or changed the original window query");
     rig.open();
-    auto window = rig.call({"window"});
+    auto window = rig.call({"window", "visible"});
     check(window["shown"] == true && window["connected"] == true && window["character"] == "Fixture",
           "journal did not expose its native session");
     check(rig.sent.size() == 1 && rig.sent.back().bytes.size() == 16, "default request was missing or wrong size");

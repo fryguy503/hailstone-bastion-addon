@@ -1,6 +1,9 @@
 -- SPDX-License-Identifier: MIT
 -- Keep host lookups live: the UI facade may be a guarded proxy and plugins can unload between frames.
 local M = {}
+BASTION_FRAME_PLUGIN = BASTION_FRAME_PLUGIN or {}
+local cached = BASTION_FRAME_PLUGIN
+local visibilityBits = {citadel=0, factions=2, home_city=4, pet_inventory=6, saved_expeditions=8, tradeskill_plans=10}
 local function method(module, name, previous)
   local api = type(hs) == "table" and hs.UI or nil
   local service = type(api) == "table" and api[module] or nil
@@ -12,6 +15,38 @@ end
 function M.Plugin(name)
   local call = method("plugins", "Get", "Plugin")
   if call then return call(name) end
+end
+function M.FramePlugin()
+  local frameCount = type(ui) == "table" and ui.GetFrameCount
+  if type(frameCount) ~= "function" then return M.Plugin("bastion") end
+  local frame = frameCount()
+  if cached.frame ~= frame then
+    cached.frame, cached.plugin, cached.flagsRead = frame, M.Plugin("bastion"), false
+  end
+  return cached.plugin
+end
+function M.InvalidateVisibility()
+  cached.flagsRead = false
+end
+function M.FrameVisibility(plugin, name)
+  if not plugin then return false, false end
+  local share = cached.plugin == plugin
+  local flags
+  if share and cached.flagsRead then
+    flags = cached.flags
+  else
+    local read = plugin.ui_visibility
+    flags = type(read) == "function" and read()
+    if share then cached.flags, cached.flagsRead = flags, true end
+  end
+  if math.type(flags) == "integer" then
+    local bits = (flags >> visibilityBits[name]) & 3
+    return (bits & 1) ~= 0, (bits & 2) ~= 0
+  end
+  local read = plugin[name]
+  local state = type(read) == "function" and read("visibility")
+  if type(state) == "table" then return state.active == true, state.shown == true, state end
+  return false, false
 end
 function M.ItemIcon(icon)
   local call = method("assets", "ItemIcon", "ItemIcon")

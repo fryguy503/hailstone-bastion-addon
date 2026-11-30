@@ -10,7 +10,10 @@ for _,pack in ipairs({"modern","gamepad"})do
   local s={active=true,ready=true,markers=2,local_count=0,settings={enabled=1,opacity=100,unified_colors=1,contrast_edges=1,edge_width=32,
     hostile=0x9cf06b63,friendly=0x944fa9f5,neutral=0x9ce6bd67,safe=0x944ed6aa}}
   local p={telegraphs=function(op,...)
-    if op=="fallback"then return fallback end
+    if op=="fallback"then
+      check((...)=="visible","HUD did not request only active warnings")
+      return fallback
+    end
     if op=="state"then stateReads=stateReads+1 else calls[#calls+1]={op,...}end
     return s
   end}
@@ -85,6 +88,8 @@ for _,pack in ipairs({"modern","gamepad"})do
   fallback.entries={}
   check(drawAlerts()==""and next(visibleWindows)==nil and #calls==actionCount,
     "Expired alerts left a window or sent a game action")
+  fallback=nil
+  check(drawAlerts()==""and next(visibleWindows)==nil,"An idle native response showed the warning window")
   p=nil
   check(drawAlerts()==""and next(visibleWindows)==nil,"Missing plugin left a stale fallback alert")
   h.finish()

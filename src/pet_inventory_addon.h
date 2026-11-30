@@ -25,6 +25,8 @@ class Adapter {
     bool inspect(std::uint64_t, std::uint32_t);
     bool fresh() const;
     bool pending() const { return pending_; }
+    bool active() const { return selected_ && in_game_; }
+    bool shown() const { return shown_; }
     std::uint64_t revision() const { return revision_; }
     const std::map<std::uint32_t, Item> &items() const { return items_; }
     const Status &status() const { return status_; }

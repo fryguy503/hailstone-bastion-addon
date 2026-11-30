@@ -47,13 +47,13 @@ local function map(s,compact)
   ui.SetCursorScreenPos(ex,ey);C.note("Select a city on the map or in the list.","muted")
 end
 ui.window("Bastion Home City",function()
-  local p=Host.Plugin("bastion")
-  local visibility=p and p.home_city and p.home_city("visibility")
-  if not visibility or visibility.active~=true then
+  local p=Host.FramePlugin()
+  local active,shown=Host.FrameVisibility(p,"home_city")
+  if not active then
     BASTION_UI.home_city=false;revision=nil;selected=nil;review=nil;commandSelection=nil
     return
   end
-  if not visibility.shown and not BASTION_UI.home_city then return end
+  if not shown and not BASTION_UI.home_city then return end
   local s=p.home_city("state");if not s then return end
   local validGrant=s.available==true and s.fresh==true and type(s.grant)=="string"and s.grant:match("^%d+$")~=nil and s.grant:find("[1-9]")~=nil and type(s.snapshot)=="string"and s.snapshot:match("^%d+$")~=nil and s.snapshot:find("[1-9]")~=nil
   if revision~=s.revision then

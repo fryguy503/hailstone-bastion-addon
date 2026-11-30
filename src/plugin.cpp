@@ -57,6 +57,20 @@ bastion::fast_camp::Adapter fast_camp;
 std::string description;
 std::string corpse_command;
 
+int ui_visibility(void*, const HailstoneArgs*, HailstoneOut* out) noexcept {
+    return bastion::services::guarded_ui(host, [&] {
+        const bastion::services::Output result{host, out};
+        if (!result.valid()) return 0;
+        const auto flags = [](const auto& window, int shift) {
+            return window.active() ? (window.shown() ? 3 : 1) << shift : 0;
+        };
+        // Two bits per window, in the order shared with bastion_host.lua: active, shown.
+        result.number(flags(hub, 0) | flags(factions, 2) | flags(home, 4) |
+                      flags(pets, 6) | flags(expeditions, 8) | flags(tradeskill_plans, 10));
+        return 1;
+    });
+}
+
 std::string item_value_text(const HailstoneItem* item) {
     constexpr auto required = offsetof(HailstoneItem, base_value_copper) + sizeof(std::uint32_t);
     if (!item || item->size < required || !item->id || !item->base_value_copper) return {};
@@ -292,6 +306,8 @@ HAILSTONE_API void InitializePlugin(void) noexcept { guarded([] {
     hub.initialize(open); follow.initialize(); raid.initialize(); ready_check.initialize(); journal.initialize(); factions.initialize(); expeditions.initialize(); pets.initialize();
     tradeskill_plans.initialize();
     home.initialize(); gear.initialize(); telegraphs.initialize(); firefell.initialize(); commands.initialize(); integrity.initialize(); twist.initialize(); fast_camp.initialize();
+    if (HAILSTONE_HOST_HAS(host, add_ui_function))
+        host->add_ui_function(host->host, "ui_visibility", ui_visibility, nullptr);
     saw_world_announcement=false;
     peer(false); initialized=true;
     HailstonePlayer player{};
@@ -301,6 +317,8 @@ HAILSTONE_API void InitializePlugin(void) noexcept { guarded([] {
 }); }
 HAILSTONE_API void ShutdownPlugin(void) noexcept { guarded([] {
     initialized=false; peer(false);
+    if (HAILSTONE_HOST_HAS(host, remove_ui_function))
+        host->remove_ui_function(host->host, "ui_visibility");
     hub.set_host(nullptr); follow.set_host(nullptr); raid.set_host(nullptr); ready_check.set_host(nullptr); journal.set_host(nullptr);
     tradeskill_plans.set_host(nullptr);
     factions.set_host(nullptr); expeditions.set_host(nullptr); pets.set_host(nullptr);

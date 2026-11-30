@@ -77,7 +77,11 @@ for _, pack in ipairs({"modern", "gamepad"}) do
   local data = fixtures()
   local plugin = {
     expedition_journal = function(op, mode, id)
-      if op == "window" then return state end
+      if op == "window" then
+        check(mode == "visible", "journal polled the full state when hidden")
+        if state.shown then return state end
+        return
+      end
       if op == "close" then state.shown = false; closed = closed + 1; return end
       if op == "inspect_item" then inspected[#inspected + 1] = tonumber(mode); return end
       local key = mode .. ":" .. id

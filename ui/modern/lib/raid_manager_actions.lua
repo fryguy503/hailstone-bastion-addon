@@ -44,9 +44,13 @@ local function callback(definition,version)
  end
 end
 function M.sync(plugin,state)
+ if not state or state.available~=1 or state.in_zone~=1 or state.in_raid~=1 or state.manager_supported~=1 or
+    not plugin or type(plugin.raid_manager_action)~="function" then
+  if #handles>0 then clear()end
+  return
+ end
  local add,release,isRegistered=extensions()
- local available=plugin and type(plugin.raid_manager_action)=="function"and state and state.available==1 and state.in_zone==1 and state.in_raid==1 and state.manager_supported==1
- if not available or not add then if #handles>0 then clear()end;return end
+ if not add then if #handles>0 then clear()end;return end
  -- Source-bound API methods may be freshly wrapped on every lookup. Opaque handles live until
  -- removal or owner/source-generation teardown, so method identity must not retire a pending review.
  if #handles==#definitions then

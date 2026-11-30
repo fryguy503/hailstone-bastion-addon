@@ -207,5 +207,34 @@ for _,pack in ipairs({"modern","gamepad"})do
  check(h.texts["Check ended."] and h.texts["Ready results"] and not h.rendered["Ready##raid-ready-vote"],
   "Authoritative end did not preserve results and retire voting controls")
  h.restore()
+
+ local scalarReads,reports,raidReads=0,0,0
+ local mask=1
+ state.display_revision=71
+ state.in_zone=1;state.available=1;state.settings.enabled=1
+ local live={
+  raidbar_flags=function()scalarReads=scalarReads+1;return mask end,
+  readycheck=function()reports=reports+1;return ready end,
+  raidbars=function(op,revision)
+   check(op=="state","Scalar path requested the old status or emitted an action")
+   raidReads=raidReads+1
+   if revision==state.display_revision then return false end
+   return state
+  end,
+ }
+ h=Host.new(root,pack,check,live);h.load("raidbars.lua")
+ for _=1,30 do h.frame("Bastion Raid Bars")end
+ check(scalarReads==30 and reports==0 and raidReads==0,"Out-of-raid frames fetched a hidden raid or ready-check report")
+ mask=7;state.settings.clickthrough=0
+ BASTION_UI.raidbars=true
+ h.frame("Bastion Raid Bar Settings");h.frame("Bastion Raid Bars",true)
+ check(scalarReads==31 and raidReads==1 and reports==1 and #h.bars==3,"Active settings and overlay did not share one current frame's raid snapshot")
+ h.frame("Bastion Raid Bars")
+ check(raidReads==2 and #h.bars==3,"An unchanged scalar response discarded the live overlay")
+ mask=2;h.frame("Bastion Raid Bars")
+ check(raidReads==2 and reports==3 and #h.bars==0,"Ready Check was tied to the bulk raid bars capability")
+ mask=0;h.frame("Bastion Raid Bars")
+ check(raidReads==2 and #h.bars==0,"Zoning retained the shared live overlay")
+ h.restore()
 end
 print("Raid rich two-pack UI: "..count.." checks passed")
