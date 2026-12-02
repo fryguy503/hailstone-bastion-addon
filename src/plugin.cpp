@@ -20,6 +20,7 @@
 #include "integrity.h"
 #include "twist.h"
 #include "fast_camp.h"
+#include "waypoint.h"
 #include <algorithm>
 #include <cstring>
 #include <exception>
@@ -54,6 +55,7 @@ bastion::ServerCommands commands;
 bastion::integrity::Adapter integrity;
 bastion::twist::Adapter twist;
 bastion::fast_camp::Adapter fast_camp;
+bastion::Waypoint waypoint;
 std::string description;
 std::string corpse_command;
 
@@ -67,6 +69,24 @@ int ui_visibility(void*, const HailstoneArgs*, HailstoneOut* out) noexcept {
         // Two bits per window, in the order shared with bastion_host.lua: active, shown.
         result.number(flags(hub, 0) | flags(factions, 2) | flags(home, 4) |
                       flags(pets, 6) | flags(expeditions, 8) | flags(tradeskill_plans, 10));
+        return 1;
+    });
+}
+
+int ui_waypoint(void*, const HailstoneArgs*, HailstoneOut* out) noexcept {
+    return bastion::services::guarded_ui(host, [&] {
+        const auto at = waypoint.destination();
+        const bastion::services::Output result{host, out};
+        if (!at || !result.valid()) return 0;
+        result.begin();
+        for (const auto axis : {0u, 1u}) {
+            result.key(axis == 0 ? "x" : "y");
+            HailstoneValue value{};
+            value.kind = HAILSTONE_FLOAT;
+            value.f = (*at)[axis];
+            host->out_value(host->host, out, &value);
+        }
+        result.end();
         return 1;
     });
 }
@@ -126,6 +146,7 @@ void peer(bool value) {
         if(HAILSTONE_HOST_HAS(host,log)) host->log(host->host,2,"Bastion addon requires server addon services and map policy revision/context support; features remain inactive.");
     }
     selected=value;
+    waypoint.peer(value);
     hub.peer(value); follow.peer(value); raid.peer(value); ready_check.peer(value); journal.peer(value); twist.peer(value); fast_camp.peer(value);
     tradeskill_plans.peer(value);
     factions.peer(value); expeditions.peer(value); pets.peer(value);
@@ -152,6 +173,7 @@ void state(int value) {
     }
     // With no cached rules or a late consent, required plugins can first load at zone-in.
     if (value==GAMESTATE_INGAME && !selected && !saw_world_announcement && official_world()) peer(true);
+    waypoint.game_state(value);
     hub.game_state(value); follow.game_state(value); raid.game_state(value); ready_check.game_state(value); journal.game_state(value);
     tradeskill_plans.game_state(value);
     factions.game_state(value); expeditions.game_state(value); pets.game_state(value);
@@ -280,8 +302,12 @@ int packet(int stream,int direction,HailstonePacket* p) {
             if(selected) integrity.world_outgoing(p->opcode);
         }
     }
-    if(selected && stream==HAILSTONE_STREAM_ZONE && direction==HAILSTONE_OUT) fast_camp.outgoing(p->opcode);
+    if(selected && stream==HAILSTONE_STREAM_ZONE && direction==HAILSTONE_OUT) {
+        fast_camp.outgoing(p->opcode);
+        waypoint.outgoing(*p);
+    }
     if(!selected || stream!=HAILSTONE_STREAM_ZONE || direction!=HAILSTONE_IN) return 0;
+    waypoint.incoming(*p);
     if(p->opcode==0x7d20) { kinbound.receive(p->data,p->size); return 1; }
     if(p->opcode==0x7d1f) { telegraphs.receive(p->data,p->size); return 1; }
     return item_discovery.packet(p->opcode,p->data,p->size) ||
@@ -298,6 +324,7 @@ HAILSTONE_API uint32_t hailstone_plugin_caps(void) {
         HAILSTONE_CAP_PACKETS|HAILSTONE_CAP_EXTEND|HAILSTONE_CAP_LOGIN;
 }
 HAILSTONE_API void InitializePlugin(void) noexcept { guarded([] {
+    waypoint.set_host(host);
     hub.set_host(host); follow.set_host(host); raid.set_host(host); ready_check.set_host(host); journal.set_host(host);
     tradeskill_plans.set_host(host);
     factions.set_host(host); expeditions.set_host(host); pets.set_host(host);
@@ -306,8 +333,10 @@ HAILSTONE_API void InitializePlugin(void) noexcept { guarded([] {
     hub.initialize(open); follow.initialize(); raid.initialize(); ready_check.initialize(); journal.initialize(); factions.initialize(); expeditions.initialize(); pets.initialize();
     tradeskill_plans.initialize();
     home.initialize(); gear.initialize(); telegraphs.initialize(); firefell.initialize(); commands.initialize(); integrity.initialize(); twist.initialize(); fast_camp.initialize();
-    if (HAILSTONE_HOST_HAS(host, add_ui_function))
+    if (HAILSTONE_HOST_HAS(host, add_ui_function)) {
         host->add_ui_function(host->host, "ui_visibility", ui_visibility, nullptr);
+        host->add_ui_function(host->host, "waypoint", ui_waypoint, nullptr);
+    }
     saw_world_announcement=false;
     peer(false); initialized=true;
     HailstonePlayer player{};
@@ -317,8 +346,11 @@ HAILSTONE_API void InitializePlugin(void) noexcept { guarded([] {
 }); }
 HAILSTONE_API void ShutdownPlugin(void) noexcept { guarded([] {
     initialized=false; peer(false);
-    if (HAILSTONE_HOST_HAS(host, remove_ui_function))
+    if (HAILSTONE_HOST_HAS(host, remove_ui_function)) {
         host->remove_ui_function(host->host, "ui_visibility");
+        host->remove_ui_function(host->host, "waypoint");
+    }
+    waypoint.set_host(nullptr);
     hub.set_host(nullptr); follow.set_host(nullptr); raid.set_host(nullptr); ready_check.set_host(nullptr); journal.set_host(nullptr);
     tradeskill_plans.set_host(nullptr);
     factions.set_host(nullptr); expeditions.set_host(nullptr); pets.set_host(nullptr);
@@ -328,12 +360,14 @@ HAILSTONE_API void ShutdownPlugin(void) noexcept { guarded([] {
 HAILSTONE_API void SetGameState(int value) noexcept { guarded([&] { state(value); }); }
 HAILSTONE_API void OnZoned(void) noexcept { guarded([] { state(GAMESTATE_INGAME); }); }
 HAILSTONE_API void OnBeginZone(void) noexcept { guarded([] {
+    waypoint.begin_zone();
     hub.begin_zone(); follow.begin_zone(); raid.begin_zone(); ready_check.begin_zone(); journal.begin_zone(); factions.begin_zone(); expeditions.begin_zone(); pets.begin_zone();
     tradeskill_plans.begin_zone();
     item_discovery.begin_zone();
     home.begin_zone(); gear.begin_zone(); telegraphs.begin_zone(); firefell.begin_zone(); twist.begin_zone(); fast_camp.begin_zone();
 }); }
 HAILSTONE_API void OnPulse(void) noexcept { guarded([] {
+    waypoint.pulse();
     hub.pulse(); follow.pulse(); raid.pulse(); ready_check.pulse(); journal.pulse(); factions.pulse(); expeditions.pulse(); pets.pulse();
     tradeskill_plans.pulse();
     item_discovery.pulse();
@@ -368,7 +402,10 @@ HAILSTONE_API const HailstoneHooks* hailstone_plugin_hooks(void) {
         };
         h.loot_confirmation=[](const HailstoneItem* item,const uint32_t* ids,std::size_t count,int complete)->const char* { const char* r=nullptr; if(selected) guarded([&] { r=kinbound.loot_confirmation(item,ids,count,complete!=0); }); return r; };
         h.label=[](int id,const char*)->const char* { const char* r=nullptr; if(selected) guarded([&] { r=gear.label(id); }); return r; };
-        h.world_frame=[](const HailstoneWorldFrame* frame) { guarded([&] { telegraphs.world_frame(frame); }); };
+        h.world_frame=[](const HailstoneWorldFrame* frame) {
+            guarded([&] { telegraphs.world_frame(frame); });
+            guarded([&] { waypoint.world_frame(frame); });
+        };
         h.world_frame_result=[](const HailstoneWorldReceipt* receipt) { guarded([&] { telegraphs.world_result(receipt); }); };
         return h;
     }();

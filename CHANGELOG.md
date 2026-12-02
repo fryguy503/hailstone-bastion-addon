@@ -1,5 +1,11 @@
 # Changes
 
+## 0.1.0-preview.26
+
+- Show Citadel `#waypoint` destinations with a gold marker on the zone map and minimap in Modern and Gamepad.
+- Follow Bastion's Find route with a world guide. Use bare `#waypoint` for the current target, three coordinates
+  for a location, or `#waypoint off`, `clear`, or `stop` to remove the waypoint.
+
 ## 0.1.0-preview.25
 
 - Add nine raid layouts for up to 72 players in Modern and Gamepad, including Hailstone Default,

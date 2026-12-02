@@ -47,6 +47,13 @@ measured costs and remaining live acceptance limits.
 
 ## Useful commands
 
+On Bastion, use `#waypoint` to mark your current target, or enter `#waypoint Y X Z`
+with coordinates from `/loc`. The zone map and minimap show a gold diamond. The
+world guide follows the server route when it can identify the reply and shows a
+direct line when no route is available. The guide ends when you arrive. The map
+marker stays until you zone, replace it, or type `#waypoint off` (`clear` and `stop`
+also work).
+
 ```
 /bastion
 /bastion settings
