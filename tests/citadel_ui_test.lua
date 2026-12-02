@@ -30,7 +30,10 @@ for _,pack in ipairs({"modern","gamepad"})do
     twist=function(op,...)if op=="state"then twistReads=twistReads+1 else twistCalls[#twistCalls+1]={op,...}end;return twist end,
     fast_camp=function(op,...)if op=="state"then campReads=campReads+1 else campCalls[#campCalls+1]={op,...}end;return camp end}
   BASTION_UI={};eq={Plugin=function()return p end,
-    Option=function(key)check(key=="hide_corpses","corpse setting queried an unrelated option");corpseReads=corpseReads+1;return corpseMode end,
+    Option=function(key)
+      if key=="colour_vision"then return nil end -- Read by Hailstone's Gamepad theme.
+      check(key=="hide_corpses","corpse setting queried an unrelated option");corpseReads=corpseReads+1;return corpseMode
+    end,
     SetOption=function(key,value)corpseCalls[#corpseCalls+1]={key,value}end}
   ui={window=function(_,fn)draw=fn end,Begin=function()return true,true end,End=function()end,
     BeginChild=function()return true end,EndChild=function()end,SameLine=function()end,
@@ -168,9 +171,12 @@ for _,pack in ipairs({"modern","gamepad"})do
   changes["Command arguments"]="bad\nsecond";clicks["Prepare command"]=true;frame();clicks["Send command"]=true;frame();check(#sendCalls==1,"multiline command prepared")
   changes["Search commands and help"]="/petgear";pick="##command:/petgear";frame();check(options>=1,"local command reference missing")
   clicks["Open command tool"]=true;frame();check(calls[#calls][1]=="open"and calls[#calls][2]=="petinventory"and #sendCalls==1,"local tool sent server command")
+  changes["Search commands and help"]="Open the pet inventory window.";pick="##command:/petinv";frame()
+  check(options==1,"pet inventory open shortcut missing from the command library")
+  clicks["Open command tool"]=true;frame();check(calls[#calls][1]=="open"and calls[#calls][2]=="petinventory"and #sendCalls==1,"pet inventory shortcut opened the wrong tool")
   changes["Search commands and help"]="";frame();check(options==16,"full list exceeded page budget")
   for _=1,14 do clicks["Next commands"]=true;frame();frame();check(options<=16,"command page exceeded bound")end
-  check(options==2,"last command page omitted records")
+  check(options==3,"last command page omitted records")
   check(catalogCalls==1,"drawing repeatedly fetched unchanged catalog")
   calls={};panel("firefell");check(table.concat(texts," "):find("Firefell: Trial",1,true)and #calls==0,"Firefell context not passive")
   clicks["Refresh Firefell context"]=true;frame();check(calls[#calls][1]=="firefell refresh","manual Firefell refresh missing")
