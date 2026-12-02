@@ -60,6 +60,7 @@ int main() { try {
     check(hooks->command_line("/twist 1 2")==nullptr && hooks->command_line("/fastcamp")==nullptr,
           "server-specific song or camp commands activated before announcement");
     check(hooks->command_line("/hcl")==nullptr,"corpse shortcut activated before a Bastion announcement");
+    check(hooks->command_line("/petinv")==nullptr,"pet inventory shortcut activated before a Bastion announcement");
     constexpr auto policy_flags=HAILSTONE_MAP_POLICY_CUSTOM_SPAWNS|HAILSTONE_MAP_POLICY_HIDE_STOCK_NPCS;
     HailstoneMapPolicy policy{};policy.size=sizeof(policy);
     check(hooks->map_policy(&policy)==0&&policy.flags==0,"map ownership began before a Bastion announcement");
@@ -144,6 +145,15 @@ int main() { try {
         return out.scalar;
     };
     check((visibility()&0x555)==0x555,"active Bastion session did not expose all six window flags");
+    constexpr int pet_inventory_shown=1<<7;
+    check(!(visibility()&pet_inventory_shown),"pet inventory started open");
+    const auto* petinv=hooks->command_line("/petinv");
+    check(petinv && !*petinv && (visibility()&pet_inventory_shown),"pet inventory shortcut failed to open the window");
+    petinv=hooks->command_line("/PETINV");
+    check(petinv && !*petinv && (visibility()&pet_inventory_shown),"repeating the shortcut closed pet inventory");
+    const auto* petinventory=hooks->command_line("/petinventory");
+    check(petinventory && !*petinventory && !(visibility()&pet_inventory_shown),"existing pet inventory command lost its toggle");
+    h.sent.clear();
     for(const auto* destination:{"settings","commands","tools"}) {
         HailstoneValue operation{},argument{}; operation.kind=argument.kind=HAILSTONE_STRING; operation.s="open"; argument.s=destination;
         HailstoneArgs args{{operation,argument}}; HailstoneOut out;

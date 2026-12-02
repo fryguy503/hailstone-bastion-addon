@@ -79,6 +79,7 @@ also work).
 /outputfile faction [filename]
 /dzmanager
 /dzmanager add CharacterName
+/petinv
 /petinventory
 /setstartcity
 /gearratings

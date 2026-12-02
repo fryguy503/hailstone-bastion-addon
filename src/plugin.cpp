@@ -238,6 +238,7 @@ const char* command_impl(const char* line) {
     if(twist.command(line)) return "";
     if(fast_camp.command(line)) return "";
     if(root=="/faction" || root=="/factions") { factions.command(args); return ""; }
+    if(root=="/petinv") { pets.command(args.empty() ? "open" : args); return ""; }
     if(root=="/petinventory" || root=="/petgear") { pets.command(args); return ""; }
     if(root=="/dzmanager") { expeditions.command(args); return ""; }
     if(root=="/expeditionjournal") { if(args.empty()) journal.open(); return ""; }

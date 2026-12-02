@@ -1,5 +1,9 @@
 # Changes
 
+## 0.1.0-preview.27
+
+- Add `/petinv` to open the Pet Inventory window in Modern and Gamepad.
+
 ## 0.1.0-preview.26
 
 - Show Citadel `#waypoint` destinations with a gold marker on the zone map and minimap in Modern and Gamepad.

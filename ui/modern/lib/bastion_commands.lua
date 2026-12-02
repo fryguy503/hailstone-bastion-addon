@@ -11,6 +11,7 @@ local localCommands={
   {name="/faction",help="Toggle faction standings. /faction <partial name> searches the complete faction catalog.",tool="faction"},
   {name="/outputfile faction",help="Export all fresh faction standings. Optional quoted filename: /outputfile faction \"My Factions\". Files go to the addon settings exports folder."},
   {name="/dzmanager",help="Open saved expeditions. /dzmanager add | remove | list [name] manages delegates; saved and resume preserve the server shortcuts.",tool="dz"},
+  {name="/petinv",help="Open the pet inventory window.",tool="petinventory"},
   {name="/petinventory",help="Toggle pet equipment. Drag a cursor item onto a slot; removable equipment returns to your cursor. /petgear is an alias.",tool="petinventory"},
   {name="/petgear",help="Alias for /petinventory.",tool="petinventory"},
   {name="/setstartcity",help="Open home city choices. /setstartcity [city ID] preselects a returned choice; review and confirm before using the grant.",tool="homecity"},
