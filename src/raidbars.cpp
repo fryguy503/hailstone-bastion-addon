@@ -164,7 +164,7 @@ void row_table(const PluginHostApi& h, HailstoneOut* out, const Row& row) {
 
 const std::vector<Setting>& settings_definitions() {
     static const std::vector<Setting> values{
-        {"enabled",0,1,0},{"edit",0,1,0},{"clickable",0,1,1},{"clickthrough",0,1,0},
+        {"enabled",0,1,0},{"hide_group",0,1,0},{"edit",0,1,0},{"clickable",0,1,1},{"clickthrough",0,1,0},
         {"show_all",0,1,1},{"group_sort",0,1,1},{"show_pets",0,1,0},{"combine_pets",0,1,1},
         {"debug",0,1,0},{"background",0,100,80},{"threshold",0,100,100},
         {"bar_width",0,500,150},{"bar_height",0,80,28},{"pet_width",0,500,0},{"pet_height",0,50,12},

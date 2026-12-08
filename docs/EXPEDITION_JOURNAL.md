@@ -1,10 +1,10 @@
 # Expedition Journal
 
 Open **Bastion → Tools → Raids & adventures → Expedition Journal** or type
-`/expeditionjournal`. Both Modern and Gamepad draw the journal in Hailstone's
-native UI. Select an encounter in Normal or Bloodbound Mistmoore Eclipse or
-Midnight Vigil to open its full guide. The Encounter Library provides
-searchable published guides, with zone and encounter-type filters.
+`/expeditionjournal`, `/ej`, or `/journal`. Both Modern and Gamepad draw the
+journal in Hailstone's native UI. Select an encounter in Normal or Bloodbound
+Mistmoore Eclipse or Midnight Vigil to open its full guide. The Encounter
+Library provides searchable published guides, with zone and encounter-type filters.
 
 Use the **Expeditions** selector to switch between Mistmoore Eclipse, Midnight
 Vigil, Tower of Frozen Shadow, the Broken Accord, Firefell, and Sleeper's Tomb.

@@ -6,25 +6,59 @@ local registered=ui.managed_frame_register and ui.managed_frame_settings and ui.
  title="Bastion Raid Bars",kind="raid",resources={"health","mana","endurance"},follow_presets=false,
  options={
   {key="geometry",label="Use manager geometry",kind="toggle",value=false},
+  {key="resource-visibility",label="Use manager resource visibility",kind="toggle",value=false},
   {key="member-height",label="Member height",kind="integer",value=28,low=16,high=80},
   {key="health-style",label="Health style",kind="choice",value="From Bastion",
    options={"From Bastion","Hailstone Default","Class Health","Subdued"}},
  },
 })
-local cached,previousRevision,nextRead
+local frameRevision=ui.managed_frame_revision
+local cached,previousRegistration,previousRevision,nextRead
+local settingsSection
+local partyRect
 local styles={["Hailstone Default"]="hailstone",["Class Health"]="class",Subdued="subdued"}
 local fonts={Small=10,Default=12,Large=14}
 
+function M.registerSettings(draw)
+ if not registered or type(ui.managed_frame_open)~="function" then return end
+ local extensions=hs and hs.UI and hs.UI.extensions
+ local register=extensions and extensions.RegisterSection
+ if type(register)~="function" then return end
+ local ok,handle=pcall(register,"UnitFrameManager","addon.settings","after",id,draw)
+ if ok and type(handle)=="string" then settingsSection=handle end
+end
+
+function M.openSettings()
+ if not settingsSection then return false end
+ local open=ui.managed_frame_open
+ if type(open)~="function" then return false end
+ local extensions=hs and hs.UI and hs.UI.extensions
+ local isRegistered=extensions and extensions.IsRegistered
+ if type(isRegistered)=="function" and not isRegistered(settingsSection) then
+  settingsSection=nil
+  return false
+ end
+ return open(id)==true
+end
+
+function M.hasSettings()
+ return settingsSection~=nil
+end
+
 function M.read()
  if not registered then return end
- local revision=settingsRevision and settingsRevision()
- local now
- if not revision then now=ui.GetTime() end
- if (revision and revision~=previousRevision) or (now and (not nextRead or now>=nextRead)) then
-  previousRevision=revision
+ local registration,revision
+ if frameRevision then
+  registration,revision=frameRevision(id)
+  if not registration then cached,previousRegistration,previousRevision=nil,nil,nil;return end
+ elseif settingsRevision then
+  revision=settingsRevision()
+ end
+ local now=not revision and ui.GetTime()
+ if registration~=previousRegistration or revision~=previousRevision or not cached or (now and now>=nextRead) then
+  previousRegistration,previousRevision=registration,revision
   nextRead=now and now+.25
-  local raw=ui.managed_frame_settings(id)
-  cached=raw and next(raw) and raw or nil
+  cached=ui.managed_frame_settings(id) or {}
  end
  return cached
 end
@@ -42,13 +76,16 @@ local function rgb(hex)
  if value then return {((value>>16)&255)/255,((value>>8)&255)/255,(value&255)/255} end
 end
 
+local function showResource(frame,id,legacy)
+ local mode=frame[id..".show"]
+ if mode=="Never" then return false end
+ if mode=="Below full" or frame["extra.resource-visibility"]==true then return true end
+ return legacy
+end
+
 function M.appearance(frame,profile,s)
  local geometry=frame["extra.geometry"]==true
  local style=styles[frame["extra.health-style"]]
- if not (geometry or style or frame.showHeader==false or frame.showSubgroup==false or frame.showName==false
-  or frame.showRoles==false or frame.showStatus==false or frame.showClass or frame.sort and frame.sort~="roster"
-  or frame.nameColor=="Custom" or frame.nameColor=="Class" or frame["health.readout"]=="Hidden"
-  or frame["mana.show"]=="Never" or frame["endurance.show"]=="Never") then return profile end
  local layout={}
  if profile then
   for key,value in pairs(profile) do layout[key]=value end
@@ -62,14 +99,16 @@ function M.appearance(frame,profile,s)
   layout.percent=true
   layout.roles=true
   layout.membersPerColumn=s.rows or 12
+  layout.useLegacySize=true
  end
  if geometry then
+  layout.useLegacySize=false
   layout.columns=frame.columns or layout.columns
   layout.groupGap=frame.gap or layout.groupGap or 4
   layout.memberGap=frame.barGap or layout.memberGap
   if frame.width then
    layout.fitWidth=frame.width
-   layout.padding=math.max(9,frame.padding or 8)
+   layout.padding=frame.padding or 8
   end
   layout.height=frame["extra.member-height"] or layout.height or 28
   layout.empty=frame.showEmpty==true
@@ -81,9 +120,9 @@ function M.appearance(frame,profile,s)
  if frame.showRoles==false then layout.roles=false end
  if frame.showName==false then layout.showName=false end
  if frame.showClass then layout.classTags=true end
- if frame.showStatus==false or frame["health.readout"]=="Hidden" then layout.percent=false end
- if frame["mana.show"]=="Never" then layout.mana=false end
- if frame["endurance.show"]=="Never" then layout.endurance=false end
+ if frame["health.readout"]=="Hidden" then layout.percent=false end
+ layout.mana=showResource(frame,"mana",layout.mana)
+ layout.endurance=showResource(frame,"endurance",layout.endurance)
  if frame.sort and frame.sort~="roster" then layout.sort=frame.sort end
  if frame.nameColor=="Custom" then layout.nameColor=rgb(frame.nameTint) end
  if frame.nameColor=="Class" then layout.classColors=true end
@@ -93,23 +132,55 @@ function M.appearance(frame,profile,s)
  return layout
 end
 
-function M.place(frame,io,scale,x,y,w,h,edit)
- if edit then return x,y,w,h end
+function M.clearAnchor()
+ partyRect=nil
+end
+
+local function finite(value)
+ return type(value)=="number" and math.abs(value)<math.huge
+end
+
+local function livePackRect(id)
+ local rects=modern and modern.managedRects
+ local rect=rects and rects[id]
+ if not (rect and ui.WindowUp and type(rect.name)=="string") then return end
+ local x,y,w,h=rect.x,rect.y,rect.w,rect.h
+ if finite(x) and finite(y) and finite(w) and finite(h) and w>0 and h>0 and ui.WindowUp(rect.name,1) then
+  return x,y,w,h
+ end
+end
+
+function M.reference(frame,io,scale,hidingParty)
  local attach=frame.attach
+ local ax,ay,aw,ah
+ if attach and attach~="Screen" then
+  if ui.managed_frame_rect then ax,ay,aw,ah=ui.managed_frame_rect(attach) end
+  -- A stock HUD called through the add-on's base window still records its position in the Modern pack.
+  if ax==nil then ax,ay,aw,ah=livePackRect(attach) end
+ end
+ if attach=="Party" and ax then
+  partyRect=partyRect or {}
+  partyRect.x,partyRect.y,partyRect.w,partyRect.h=ax,ay,aw,ah
+  partyRect.screenWidth,partyRect.screenHeight,partyRect.scale=io.width,io.height,scale
+ elseif attach=="Party" and hidingParty and partyRect and partyRect.screenWidth==io.width
+  and partyRect.screenHeight==io.height and partyRect.scale==scale then
+  ax,ay,aw,ah=partyRect.x,partyRect.y,partyRect.w,partyRect.h
+ else
+  M.clearAnchor()
+ end
+ return ax,ay,aw,ah
+end
+
+function M.place(frame,io,scale,x,y,w,h,ax,ay,aw,ah,matchedWidth)
  local anchor=frame.anchor or "Default layout"
  local fx,fy=frame.x or 0,frame.y or 0
- local geometry=frame["extra.geometry"]
- if geometry then
+ if frame["extra.geometry"] then
   w,h=(frame.width or w/scale)*scale,(frame.height or h/scale)*scale
- end
- local ax,ay,aw,ah
- if attach and attach~="Screen" and ui.managed_frame_rect then
-  ax,ay,aw,ah=ui.managed_frame_rect(attach)
  end
  if ax or anchor~="Default layout" or fx~=0 or fy~=0 then
   local attached=ax~=nil
   ax,ay,aw,ah=ax or 0,ay or 0,aw or io.width,ah or io.height
-  if attached and frame.match then w=aw end
+  if attached and matchedWidth then w=matchedWidth end
   if attached and anchor=="Default layout" then anchor="Bottom left" end
   x=ax+(anchor:find("left",1,true) and 0 or anchor:find("right",1,true) and aw-w or (aw-w)/2)
   y=ay+(anchor:find("Top",1,true) and (attached and -h or 0)

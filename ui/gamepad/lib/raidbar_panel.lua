@@ -59,7 +59,9 @@ local function preview(state,s,scale)
 end
 local function overview(p,s)
  C.section("Raid display","Overlay and mouse behavior")
- for _,v in ipairs({{"enabled","Show raid bars"},{"edit","Edit overlay position"},{"clickable","Click bars to target"},{"clickthrough","Let clicks pass through"},
+ toggle(p,s,"enabled","Show raid bars")
+ if M.groupHiding then toggle(p,s,"hide_group","Hide group frames while raid frames are active") end
+ for _,v in ipairs({{"edit","Edit overlay position"},{"clickable","Click bars to target"},{"clickthrough","Let clicks pass through"},
    {"show_all","Show all raid members"},{"group_sort","Sort by raid group"},{"show_self","Include yourself in group cards"},
    {"show_empty","Show empty group slots"},{"class_colors","Class-colored names"},{"mana","Show observed mana"},{"endurance","Show observed endurance"}})do toggle(p,s,v[1],v[2])end
  fields("##rb-display-fields",function()slider(p,s,"background","Background %",0,100)end)

@@ -608,13 +608,16 @@ int main(){try{
           "a formerly incomplete roster revived an old revision");
     fixture.active=false;
     check(fixture.call({text("state")}).fields["available"].integer==1,"out-of-raid settings unavailable");
+    check(fixture.call({text("state")}).fields["settings"].fields.at("hide_group").integer==0,"group hiding should default off for existing characters");
+    check(fixture.call({text("set"),text("hide_group"),number(1)}).fields.at("ok").integer==1,"group hiding preference could not be enabled outside a raid");
     check(adapter.command("grid 6 3")&&adapter.command("position 40 60 800 600")&&adapter.command("always WAR CLR")&&adapter.command("threshold 45")&&adapter.command("clickthrough toggle"),"legacy layout/filter commands failed outside raid");
     const auto persisted=fixture.call({text("state")}).fields["settings"];
     check(persisted.fields.at("rows").integer==6&&persisted.fields.at("right").integer==800&&persisted.fields.at("always").integer==3,"settings command changed wrong values");
     check(!adapter.command("position 40 60 20 80")&&!adapter.command("grid 6 0"),"invalid compound layout admitted");
     check(fixture.call({text("state")}).fields["settings"].fields["right"].integer==800,"invalid command partially changed settings");
     adapter.shutdown();adapter.initialize();adapter.peer(false);adapter.peer(true);
-    check(fixture.call({text("state")}).fields["settings"].fields["threshold"].integer==45,"character preferences did not reload");
+    const auto reloaded=fixture.call({text("state")}).fields["settings"];
+    check(reloaded.fields.at("threshold").integer==45&&reloaded.fields.at("hide_group").integer==1,"character preferences did not reload");
     adapter.peer(false);check(fixture.call({text("state")}).fields["available"].integer==0,"peer retirement retained roster admission");
     adapter.shutdown();manager_requests();stock_manager_requests();status_polling();display_polling();
     vital_deltas();presentation_persistence();settings_directory_lifetime();

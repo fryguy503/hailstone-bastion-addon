@@ -275,6 +275,7 @@ local function measure(state,s,scale,readiness,appearance,profile)
  local endurance=s.endurance==1
  if appearance then mana,endurance=appearance.mana,appearance.endurance end
  local title=appearance and appearance.title
+ local hasMember=false
  local lineHeights,lineTop={},{}
  for i,card in ipairs(cards)do
   local counts=readiness and card.group and readiness.groups[card.group]
@@ -284,6 +285,7 @@ local function measure(state,s,scale,readiness,appearance,profile)
   local offset=card.header
   for j,row in ipairs(card.rows) do
    local tile=tilesFor(row,profile,state.local_group or 0,visibility)
+   hasMember=hasMember or (not row.empty and row.pet~=1)
    card.rows[j]=tile
    tile.offset=offset
    tile.mana=mana and not row.empty and row.pet~=1
@@ -301,7 +303,7 @@ local function measure(state,s,scale,readiness,appearance,profile)
  for line,h in ipairs(lineHeights)do lineTop[line]=contentHeight;contentHeight=contentHeight+h+groupGap end
  for i,card in ipairs(cards) do card.y=lineTop[math.floor((i-1)/columns)+1] end
  return {cards=cards,width=width,height=height,petWidth=petWidth,petHeight=petHeight,cardWidth=cardWidth,
-  visibility=visibility,contentHeight=contentHeight,naturalW=columns*cardWidth+(columns-1)*horizontalGap+(compact and 18 or 22)*scale,
+  visibility=visibility,hasMember=hasMember,contentHeight=contentHeight,naturalW=columns*cardWidth+(columns-1)*horizontalGap+(compact and 18 or 22)*scale,
   naturalH=contentHeight+(compact and 16 or 44)*scale,appearance=appearance,title=title,
   sensitive=profile and M.profiles.vitalSensitive(profile),sortHealth=appearance and appearance.sort=="health",
   sortGrouped=appearance and appearance.grouped,healthStyle=appearance and appearance.healthStyle or profile and profile.healthStyle,
@@ -411,7 +413,8 @@ function M.draw(p,state,scale,set,readiness,profile,managed)
   flags=flags|ui.WindowFlags.NoResize|ui.WindowFlags.NoTitleBar|ui.WindowFlags.NoMove|ui.WindowFlags.NoFocusOnAppearing
   if clickThrough then flags=flags|ui.WindowFlags.NoInputs end
  end
- if ui.Begin("Bastion raid bars###bastionraidbars",nil,flags)then
+ local visible=ui.Begin("Bastion raid bars###bastionraidbars",nil,flags)
+ if visible then
   if M.managed then M.managed.publish() end
   local clip=naturalW>w or naturalH>h
   local left,top,right,bottom
@@ -474,5 +477,6 @@ function M.draw(p,state,scale,set,readiness,profile,managed)
   end
  end
  ui.End()
+ return visible and layout.hasMember and not edit
 end
 return M

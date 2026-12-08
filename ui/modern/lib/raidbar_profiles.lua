@@ -1,4 +1,5 @@
-local C = dofile("lib/citadel_style.lua")
+local Citadel = dofile("lib/citadel_style.lua")
+local C = Citadel
 local M = {}
 
 local presetIds = {"default", "small", "compact", "super", "notitles", "healer", "wide", "strip", "flat"}
@@ -316,7 +317,7 @@ for _, row in ipairs(samples) do
   row.hidden = row.name .. " - hidden"
   row.color = row.fraction and (row.fraction < 0.5 and "warn" or "good") or "muted"
 end
-local pages = {"Presets & size##raidprofiles-page", "Layout & text##raidprofiles-page", "Visibility##raidprofiles-page"}
+local pages = {"Presets & size", "Layout & text", "Visibility"}
 local editor = {page = 1, size = 24, combat = false, version = 0, previewModes = {}}
 local tierLabels, ruleTitles, sliderLabels, toggleLabels = {}, {}, {}, {}
 for i, tier in ipairs(tiers) do tierLabels[i] = tier[2] .. "##rbsize" end
@@ -525,17 +526,8 @@ local function drawPage()
   pageDrawers[editor.page](editor.draft)
 end
 
-local function drawTabs(scale)
-  local width = ui.GetContentRegionAvail()
-  local buttonWidth = math.max(44 * scale, (width - 10 * scale * (#pages - 1)) / #pages)
-  for i, label in ipairs(pages) do
-    if i > 1 then ui.SameLine() end
-    if C.button(label, buttonWidth, i == editor.page, true, 30 * scale) then editor.page = i end
-  end
-  ui.Dummy(0, 3 * scale)
-end
-
-function M.draw(p, config, revision, _state, scale, onSave)
+function M.draw(p, config, revision, _state, scale, onSave, managed)
+  C = managed and Citadel.manager or Citadel
   if editor.source ~= config or editor.revision ~= revision then
     editor.source, editor.revision = config, revision
     local committed = M.encode(config)
@@ -544,7 +536,7 @@ function M.draw(p, config, revision, _state, scale, onSave)
     restoreDraft(committed)
   end
   editor.scale = scale
-  drawTabs(scale)
+  editor.page = C.tabs("raidprofiles-page", pages, editor.page, true)
   local width, height = ui.GetContentRegionAvail()
   if ui.BeginChild("##rbprofiles-body", 0, math.max(1, height - 44 * scale), false) then
     if width >= 680 * scale then

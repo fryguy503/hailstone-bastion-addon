@@ -1,7 +1,7 @@
 local Host=dofile("lib/bastion_host.lua")
 local Profiles=dofile("lib/raidbar_profiles.lua")
 local M={profiles=Profiles}
-local statusFrame,stateFrame,plugin,state,useLegacy
+local statusFrame,statusPanel,stateFrame,plugin,state,useLegacy
 local flags=0
 local profile,profileRevision
 local deltaRows={}
@@ -41,15 +41,18 @@ function M.invalidate()
  statusFrame,stateFrame=nil,nil
 end
 
-function M.status()
+function M.status(settingsOpen)
  local frame=ui.GetFrameCount and ui.GetFrameCount()
- if not frame or statusFrame~=frame then
+ local panel=settingsOpen or BASTION_UI.raidbars
+ -- The overlay may have read flags before the manager draws the settings this frame.
+ if not frame or statusFrame~=frame or (panel and not statusPanel) then
   statusFrame=frame
+  statusPanel=panel
   plugin=Host.FramePlugin()
   local read=plugin and plugin.raidbar_flags
   flags=nil
   if type(read)=="function" then
-   if BASTION_UI.raidbars then flags=read(true) else flags=read() end
+   if panel then flags=read(true) else flags=read() end
   end
   useLegacy=math.type(flags)~="integer"
   if useLegacy then
@@ -66,7 +69,7 @@ function M.status()
     end
    end
   end
-  if flags&1==0 or (flags&7~=7 and not BASTION_UI.raidbars) then releaseState() end
+  if flags&1==0 or (flags&7~=7 and not panel) then releaseState() end
  end
  return plugin,flags,useLegacy
 end

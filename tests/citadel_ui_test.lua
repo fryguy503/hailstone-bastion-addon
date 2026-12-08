@@ -174,9 +174,15 @@ for _,pack in ipairs({"modern","gamepad"})do
   changes["Search commands and help"]="Open the pet inventory window.";pick="##command:/petinv";frame()
   check(options==1,"pet inventory open shortcut missing from the command library")
   clicks["Open command tool"]=true;frame();check(calls[#calls][1]=="open"and calls[#calls][2]=="petinventory"and #sendCalls==1,"pet inventory shortcut opened the wrong tool")
+  for _,name in ipairs({"/expeditionjournal","/ej","/journal"})do
+    changes["Search commands and help"]=name;clicks[name.."##command:"..name]=true;frame()
+    clicks["Copy command"]=true;clicks["Open command tool"]=true;frame()
+    check(clipboard==name and calls[#calls][1]=="open"and calls[#calls][2]=="expeditionjournal"and #sendCalls==1,
+          "Expedition Journal shortcut copied the wrong command or opened the wrong tool")
+  end
   changes["Search commands and help"]="";frame();check(options==16,"full list exceeded page budget")
   for _=1,14 do clicks["Next commands"]=true;frame();frame();check(options<=16,"command page exceeded bound")end
-  check(options==3,"last command page omitted records")
+  check(options==6,"last command page omitted records")
   check(catalogCalls==1,"drawing repeatedly fetched unchanged catalog")
   calls={};panel("firefell");check(table.concat(texts," "):find("Firefell: Trial",1,true)and #calls==0,"Firefell context not passive")
   clicks["Refresh Firefell context"]=true;frame();check(calls[#calls][1]=="firefell refresh","manual Firefell refresh missing")

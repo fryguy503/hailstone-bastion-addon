@@ -241,7 +241,7 @@ const char* command_impl(const char* line) {
     if(root=="/petinv") { pets.command(args.empty() ? "open" : args); return ""; }
     if(root=="/petinventory" || root=="/petgear") { pets.command(args); return ""; }
     if(root=="/dzmanager") { expeditions.command(args); return ""; }
-    if(root=="/expeditionjournal") { if(args.empty()) journal.open(); return ""; }
+    if(root=="/expeditionjournal" || root=="/ej" || root=="/journal") { if(args.empty()) journal.open(); return ""; }
     if(root=="/tradeskillplans") { if(args.empty()) tradeskill_plans.open(); return ""; }
     if(root=="/raidbars") { if(args.empty()) hub.open("raidbars"); else raid.command(args); return ""; }
     if(root=="/rightclicksell") { hub.command("rightclicksell "+lower(args)); return ""; }

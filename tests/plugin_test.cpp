@@ -61,6 +61,8 @@ int main() { try {
           "server-specific song or camp commands activated before announcement");
     check(hooks->command_line("/hcl")==nullptr,"corpse shortcut activated before a Bastion announcement");
     check(hooks->command_line("/petinv")==nullptr,"pet inventory shortcut activated before a Bastion announcement");
+    check(hooks->command_line("/ej")==nullptr && hooks->command_line("/journal")==nullptr,
+          "Expedition Journal aliases activated before a Bastion announcement");
     constexpr auto policy_flags=HAILSTONE_MAP_POLICY_CUSTOM_SPAWNS|HAILSTONE_MAP_POLICY_HIDE_STOCK_NPCS;
     HailstoneMapPolicy policy{};policy.size=sizeof(policy);
     check(hooks->map_policy(&policy)==0&&policy.flags==0,"map ownership began before a Bastion announcement");
@@ -153,6 +155,23 @@ int main() { try {
     check(petinv && !*petinv && (visibility()&pet_inventory_shown),"repeating the shortcut closed pet inventory");
     const auto* petinventory=hooks->command_line("/petinventory");
     check(petinventory && !*petinventory && !(visibility()&pet_inventory_shown),"existing pet inventory command lost its toggle");
+    const auto journal=h.functions.at("expedition_journal");
+    HailstoneValue journal_action{}; journal_action.kind=HAILSTONE_STRING;
+    HailstoneValue visible_only{}; visible_only.kind=HAILSTONE_STRING; visible_only.s="visible";
+    for(const auto* line:{"/expeditionjournal","/EJ\t","/journal"}) {
+        journal_action.s="close";
+        HailstoneArgs close{{journal_action}}; HailstoneOut closed;
+        check(journal.fn(journal.self,&close,&closed)==1,"failed to close the Expedition Journal for alias testing");
+        journal_action.s="window";
+        HailstoneArgs window{{journal_action,visible_only}}; HailstoneOut current;
+        check(journal.fn(journal.self,&window,&current)==0,"Expedition Journal was open before the command");
+        const auto* replacement=hooks->command_line(line);
+        check(replacement && !*replacement && journal.fn(journal.self,&window,&current)==1 && current.shown,
+              "Expedition Journal command failed to open its window");
+        replacement=hooks->command_line(line);
+        check(replacement && !*replacement && journal.fn(journal.self,&window,&current)==1 && current.shown,
+              "repeating the Expedition Journal command closed its window");
+    }
     h.sent.clear();
     for(const auto* destination:{"settings","commands","tools"}) {
         HailstoneValue operation{},argument{}; operation.kind=argument.kind=HAILSTONE_STRING; operation.s="open"; argument.s=destination;

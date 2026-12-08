@@ -1,4 +1,5 @@
-local C=dofile("lib/citadel_style.lua")
+local Citadel=dofile("lib/citadel_style.lua")
+local C=Citadel
 local M={page=1,rule=1,message="",priority=nil,member=nil,delegate_member=nil}
 local classes={"WAR","CLR","PAL","RNG","SHD","DRU","MNK","BRD","ROG","SHM","NEC","WIZ","MAG","ENC","BST","BER"}
 local function set(p,key,value)
@@ -59,7 +60,9 @@ local function preview(state,s,scale)
 end
 local function overview(p,s)
  C.section("Raid display","Overlay and mouse behavior")
- for _,v in ipairs({{"enabled","Show raid bars"},{"edit","Edit overlay position"},{"clickable","Click bars to target"},{"clickthrough","Let clicks pass through"},
+ toggle(p,s,"enabled","Show raid bars")
+ if M.groupHiding then toggle(p,s,"hide_group","Hide group frames while raid frames are active") end
+ for _,v in ipairs({{"edit","Edit overlay position"},{"clickable","Click bars to target"},{"clickthrough","Let clicks pass through"},
    {"show_all","Show all raid members"},{"group_sort","Sort by raid group"},{"show_self","Include yourself in group cards"},
    {"show_empty","Show empty group slots"},{"class_colors","Class-colored names"},{"mana","Show observed mana"},{"endurance","Show observed endurance"}})do toggle(p,s,v[1],v[2])end
  fields("##rb-display-fields",function()slider(p,s,"background","Background %",0,100)end)
@@ -75,7 +78,8 @@ local function layout(p,s)
  end)
  ui.Spacing();C.section("Position & grid")
  fields("##rb-position",function()
-  slider(p,s,"left","Left",0,4096);slider(p,s,"top","Top",0,4096)
+  slider(p,s,"left","Left",0,16384);slider(p,s,"top","Top",0,16384)
+  slider(p,s,"right","Right (0 for auto)",0,16384);slider(p,s,"bottom","Bottom (0 for auto)",0,16384)
   slider(p,s,"rows","Rows per column",1,72);slider(p,s,"columns","Maximum columns",1,72)
  end)
   toggle(p,s,"edit","Drag or resize overlay")
@@ -85,7 +89,7 @@ local function rules(p,s,scale)
   toggle(p,s,"filter_groups","Apply class and HP rules to group cards")
   C.note("By default group cards show the complete roster, as Citadel does. HP filters use strictly below the threshold.","muted")
  fields("##rb-threshold",function()slider(p,s,"threshold","HP threshold %",0,100)end)
- M.rule=C.tabs("rb-rule",{"Always show","Never show","HP filter"},M.rule)
+ M.rule=C.tabs("rb-rule",{"Always show","Never show","HP filter"},M.rule,true)
  local keys={"always","never","filter"};local key=keys[M.rule];local mask=s[key]or 0
  if ui.BeginTable("##rb-class-grid",4,ui.TableFlags.SizingStretchProp)then
   for id,name in ipairs(classes)do
@@ -204,22 +208,31 @@ end
 local legacyPages={"Overview","Layout","Class rules","Manage"}
 local profilePages={"Overview","Layout","Class rules","Manage","Presets & visibility"}
 function M.draw(p,state,scale,framed,profile,revision)
+ C=framed and Citadel.manager or Citadel
  scale=scale or C.scale();local s=state.settings or {}
  if M.prioritySource~=s.priority then M.priority=s.priority;M.prioritySource=s.priority end
- if framed then C.field("Raid overlay",s.enabled==1 and "On"or "Off","gold")
- else C.header("Raid bars","Health, pets and class layouts",s.enabled==1 and "OVERLAY ON"or "OVERLAY OFF")end
-  M.page=C.tabs("rb-page",profile and profilePages or legacyPages,M.page)
+ if not framed then C.header("Raid bars","Health, pets and class layouts",s.enabled==1 and "OVERLAY ON"or "OVERLAY OFF")end
+ M.page=C.tabs("rb-page",profile and profilePages or legacyPages,math.min(M.page,profile and 5 or 4),true)
  if M.page==5 and profile then
-  M.profiles.draw(p,profile,revision,state,scale,M.invalidate)
+  M.profiles.draw(p,profile,revision,state,scale,M.invalidate,framed)
   return
  end
- local width,height=ui.GetContentRegionAvail();local body=math.max(100*scale,height-44*scale)
- ui.PushStyleVar(ui.StyleVar.FramePadding,6*scale,2*scale);ui.PushStyleVar(ui.StyleVar.ItemSpacing,8*scale,3*scale)
- C.split("##rb-dashboard",width*.5,body,function()
+ local width,height=ui.GetContentRegionAvail();local body=math.max(1,height-44*scale)
+ if not framed then
+  ui.PushStyleVar(ui.StyleVar.FramePadding,6*scale,2*scale);ui.PushStyleVar(ui.StyleVar.ItemSpacing,8*scale,3*scale)
+ end
+ local function controls()
   if state.available~=1 then C.note("Enter the world to configure raid bars.","warn");return end
-   if M.page==1 then overview(p,s)elseif M.page==2 then layout(p,s)elseif M.page==3 then rules(p,s,scale)else management(p,state,s,scale)end
- end,function()preview(state,s,scale)end)
- ui.PopStyleVar(2)
+  if M.page==1 then overview(p,s)elseif M.page==2 then layout(p,s)elseif M.page==3 then rules(p,s,scale)else management(p,state,s,scale)end
+ end
+ if width<600*scale then
+  C.card("##rb-dashboard",0,body,function()
+   controls();ui.Spacing();preview(state,s,scale)
+  end)
+ else
+  C.split("##rb-dashboard",width*.5,body,controls,function()preview(state,s,scale)end)
+ end
+ if not framed then ui.PopStyleVar(2) end
  ui.Separator();C.note(M.message~=""and M.message or state.error~=""and state.error or "Changes save automatically for this character.",M.message~=""and "warn"or "muted")
 end
 return M

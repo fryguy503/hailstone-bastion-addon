@@ -103,15 +103,23 @@ function C.button(label,width,primary,...)
   if count>0 then ui.PopStyleColor(count) end
   return clicked and enabled
 end
-function C.tabs(id,labels,current)
-  local s=C.scale();local w=ui.GetContentRegionAvail();local bw=math.max(44*s,(w-10*s*(#labels-1))/#labels)
+local function tabs(button,id,labels,current,wrap,manager)
+  local s=C.scale();local available=ui.GetContentRegionAvail();local w=math.max(1,available);local gap=(manager and 6 or 10)*s
+  local evenWidth=math.max(44*s,(w-gap*(#labels-1))/#labels)
+  local used=0
   for i,label in ipairs(labels)do
-    if i>1 then ui.SameLine() end
-    if C.button(label.."##"..id,bw,i==current,true,30*s) then current=i end
+    local width=evenWidth
+    if wrap then width=math.min(w,math.max(manager and 1 or evenWidth,ui.CalcTextSize(label)+(manager and 24 or 18)*s)) end
+    if i>1 and (not wrap or used+gap+width<=w+.01) then
+      ui.SameLine(0,gap);used=used+gap
+    else used=0 end
+    if button(label.."##"..id,width,i==current,true,(manager and 26 or 30)*s) then current=i end
+    used=used+width
   end
   ui.Dummy(0,3*s)
   return current
 end
+function C.tabs(id,labels,current,wrap) return tabs(C.button,id,labels,current,wrap,false) end
 function C.card(id,w,h,draw)
   local visible=ui.BeginChild(id,w or 0,h or 0,true)
   if visible then draw() end
@@ -137,5 +145,45 @@ function C.gauge(label,fraction,display,color,height)
   local tw,th=ui.CalcTextSize(text)
   local t=colors.text;ui.DrawText(x+math.max(5*s,(w-tw)/2),y+(h-th)/2,t[1],t[2],t[3],t[4],text)
   ui.Dummy(w,h)
+end
+
+-- The embedded raid settings inherit the active Modern palette and widget styling.
+local Manager=setmetatable({},{__index=C})
+C.manager=Manager
+local managerTones={muted="muted",gold="accent",warn="warn",danger="danger",blue="accent"}
+local function managerColor(key,fallback)
+  return modern_colors and modern_colors[key] or tone(fallback)
+end
+function Manager.note(value,color)
+  if not value or value=="" then return end
+  local paletteKey=managerTones[color] or "text"
+  ui.PushTextWrapPos(0);text(managerColor(paletteKey,color),value);ui.PopTextWrapPos()
+end
+function Manager.section(title,hint)
+  ui.Text(title)
+  Manager.note(hint,"muted")
+  ui.Separator()
+end
+function Manager.button(label,width,primary,...)
+  local enabled,height=...
+  enabled=select("#",...)==0 or enabled==true
+  if primary then
+    local c=primary=="danger" and managerColor("danger","danger") or managerColor("accent","blue")
+    ui.PushStyleColor(ui.Col.Button,c[1],c[2],c[3],.31)
+  end
+  ui.BeginDisabled(not enabled)
+  local clicked=ui.Button(label,width or 0,height or 0)
+  ui.EndDisabled()
+  if primary then ui.PopStyleColor() end
+  return clicked and enabled
+end
+function Manager.tabs(id,labels,current) return tabs(Manager.button,id,labels,current,true,true) end
+function Manager.gauge(label,fraction,display,color,height)
+  if label and label~="" then ui.Text(label) end
+  local c=tone(color)
+  local key=color=="good" and "hp" or color=="blue" and "mana" or color
+  ui.PushStyleColor(ui.Col.PlotHistogram,rgba(managerColor(key,c)))
+  ui.ProgressBar(fraction or 0,-1,height,display or "")
+  ui.PopStyleColor()
 end
 return C

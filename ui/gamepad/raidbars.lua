@@ -3,6 +3,7 @@ local C=dofile("lib/citadel_style.lua")
 local Panel=dofile("lib/raidbar_panel.lua")
 local ManagerActions=dofile("lib/raid_manager_actions.lua")
 local Frame=dofile("lib/raidbar_frame.lua")
+local Party=dofile("lib/raidbar_party.lua")
 local Profiles=Frame.profiles
 local W=dofile("lib/window.lua")
 local T=W.T
@@ -54,10 +55,15 @@ ui.window("Bastion Raid Bars",function()
   showBars=not profile or Profiles.show(profile,combat)
  end
  local results=(showBars or showReady) and Ready.results(ready) or nil
+ local hideGroup=false
  if showBars then
   local state=Frame.state(p)
-  if state then Overlay.draw(p,state,overlayScale(),set,results,profile)end
+  if state then
+   local drawn=Overlay.draw(p,state,overlayScale(),set,results,profile)
+   hideGroup=drawn==true and state.settings.hide_group==1
+  end
  else Overlay.clear()end
+ Party.update(hideGroup)
  if showReady then
   T.frame();local scale=T.S;local io=ui.GetIO();C.push()
   local width,height=io.width or 1280,io.height or 720
@@ -74,3 +80,4 @@ ui.window("Bastion Raid Bars",function()
   C.pop()
  end
 end)
+Panel.groupHiding=Party.register("HUD Group")

@@ -1,5 +1,12 @@
 # Changes
 
+## 0.1.0-preview.28
+
+- Open all Bastion Raid Bars controls in the Modern Unit Frame Manager and draw the managed roster with
+  Modern unit frame styling. Add an option to temporarily hide the Group HUD while raid frames are active.
+  Open raid frame settings from a member's context menu and wrap subgroups to match a narrow attached frame.
+- Open the Expedition Journal with `/ej` or `/journal`.
+
 ## 0.1.0-preview.27
 
 - Add `/petinv` to open the Pet Inventory window in Modern and Gamepad.

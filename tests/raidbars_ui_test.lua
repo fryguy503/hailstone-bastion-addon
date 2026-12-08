@@ -237,4 +237,201 @@ for _,pack in ipairs({"modern","gamepad"})do
  check(raidReads==2 and #h.bars==0,"Zoning retained the shared live overlay")
  h.restore()
 end
+
+do
+ local state={available=1,in_zone=1,in_raid=0,error="",settings={enabled=0}}
+ local statusReads,writes={},{}
+ local stateReads=0
+ local inWorld=true
+ local p={
+  raidbar_flags=function(panel)
+   statusReads[#statusReads+1]=panel==true
+   return inWorld and (panel and (137<<4)|1 or 1) or 0
+  end,
+  raidbars=function(op,...)
+   if op=="state"then stateReads=stateReads+1;return state end
+   if op=="presentation"then return ""end
+   writes[#writes+1]={op,...};return{ok=1}
+  end,
+ }
+ local h=Host.new(root,"modern",check,p)
+ local api=hs.UI
+ local acceptOpen,sectionLive,requests=true,true,0
+ hs={UI=setmetatable({windows={Shown=function()return true end,ChildShown=function()return false end},extensions={
+  RegisterSection=function(window,section,placement,id,draw)
+   check(window=="UnitFrameManager"and section=="addon.settings"and placement=="after"and id=="raid-roster",
+    "Raid settings registered outside the owned manager workspace")
+   h.windows["Unit Frame Manager"]=draw
+   return "extension:raid-settings"
+  end,
+  IsRegistered=function(handle)
+   check(handle=="extension:raid-settings","Wrong settings callback handle checked")
+   return sectionLive
+  end,
+ }},{__index=api})}
+ ui.managed_frame_register=function(id,desc)return id=="raid-roster"and desc.title=="Bastion Raid Bars"end
+ ui.managed_frame_settings=function()return{}end
+ ui.base_window=function()end
+ ui.managed_frame_open=function(id)
+  check(id=="raid-roster","Raid shortcut opened a different managed frame")
+  requests=requests+1
+  return acceptOpen
+ end
+ h.load("raidbars.lua")
+
+ h.frame("Bastion Raid Bars")
+ check(stateReads==0 and #statusReads==1 and not statusReads[1],"Idle disabled overlay fetched settings")
+ h.io={width=540,height=350,uiScale=1.5}
+ h.contentHeight=235
+ h.frame("Unit Frame Manager",true)
+ check(#statusReads==2 and statusReads[2] and stateReads==1 and h.texts["Raid preview"] and h.childHeights["##rb-dashboard"],
+  "Manager navigation did not refresh panel flags after the overlay drew first outside a raid")
+ for _,page in ipairs({{"Layout","##rb:bar_height"},{"Class rules","##rb:threshold"},
+     {"Manage","Enable raid management##rb:manage"},{"Presets & visibility","Auto-select by raid size"}})do
+  h.buttons[page[1].."##rb-page"]=true;h.frame("Unit Frame Manager")
+  check(h.rendered[page[2]],"Manager workspace lost the "..page[1].." page")
+ end
+ check(#writes==0,"Opening or navigating raid settings wrote to the addon")
+ h.boxes["Auto-select by raid size"]=true;h.buttons["Apply draft##rbprof"]=true
+ h.frame("Unit Frame Manager")
+ check(#writes==1 and writes[1][1]=="presentation_set"and writes[1][2]:find("|a=1",1,true)and writes[1][3]==137,
+  "Manager profile editor failed to save through the existing revisioned storage")
+
+ BASTION_UI.raidbars=true;h.frame("Bastion Raid Bar Settings")
+ check(requests==1 and not BASTION_UI.raidbars and not h.windowFlags["Raid Bar Settings"],
+  "Compatible client also opened standalone raid settings")
+ acceptOpen=false;BASTION_UI.raidbars=true;h.frame("Bastion Raid Bar Settings")
+ check(requests==2 and BASTION_UI.raidbars and h.rendered["Auto-select by raid size"],
+  "Unavailable manager workspace swallowed the standalone fallback")
+ acceptOpen=true;sectionLive=false;BASTION_UI.raidbars=true;h.frame("Bastion Raid Bar Settings")
+ check(requests==2 and BASTION_UI.raidbars and h.rendered["Auto-select by raid size"],
+  "A retired callback intercepted the fallback route")
+ inWorld=false;h.frame("Unit Frame Manager")
+ check(not h.rendered["Auto-select by raid size"] and #writes==1,
+  "Zoning left stale managed raid settings interactive")
+ inWorld=true
+ h.buttons["Overview##rb-page"]=true
+ h.boxes["Hide group frames while raid frames are active##rb:hide_group"]=true
+ h.frame("Unit Frame Manager")
+ check(#writes==2 and writes[2][1]=="set" and writes[2][2]=="hide_group" and writes[2][3]==1,
+  "Managed raid settings did not save the group visibility preference")
+
+ local Managed=dofile("lib/raidbar_managed.lua")
+ local frame={attach="Party",match=true}
+ local rectVisible,packVisible=true,true
+ local previousModern=modern
+ local packRect={name="Group###modern.GroupWindow",x=55,y=12,w=250,h=79}
+ modern={managedRects={Party=packRect}}
+ ui.managed_frame_rect=function(id)
+  check(id=="Party","Raid frame looked up the wrong attachment")
+  if rectVisible then return 50,30,220,100 end
+ end
+ ui.WindowUp=function(name,frames)
+  check(name==packRect.name and frames==1,"Raid did not check whether Modern's Party frame was up")
+  return packVisible
+ end
+ local function placed(hiding)
+  local ax,ay,aw,ah=Managed.reference(frame,h.io,1,hiding)
+  return Managed.place(frame,h.io,1,24,160,200,200,ax,ay,aw,ah,aw)
+ end
+ local x,y,w=placed(false)
+ check(x==50 and y==130 and w==220,"Raid frame did not prefer the registered Party anchor")
+ rectVisible=false
+ x,y,w=placed(false)
+ check(x==55 and y==91 and w==250,"Raid frame did not use the live Modern Party anchor when it could not publish")
+ packVisible=false
+ x,y,w=placed(true)
+ check(x==55 and y==91 and w==250,"Temporarily hiding the Party frame moved its attached raid frame")
+ x,y,w=placed(false)
+ check(x==24 and y==160 and w==200,"Ending suppression retained a stale Party attachment")
+ packVisible,packRect.w=true,0
+ x,y,w=placed(false)
+ check(x==24 and y==160 and w==200,"Raid frame attached to a zero-width Party frame")
+ modern=previousModern
+ h.restore()
+end
+
+for _,pack in ipairs({"modern","gamepad"})do
+ local state={available=1,in_zone=1,in_raid=1,roster_revision="1",local_group=1,
+  settings={enabled=1,edit=0,clickable=1,clickthrough=0,hide_group=0,group_sort=1,
+   background=80,bar_width=150,bar_height=28,pet_width=0,pet_height=12,columns=6,rows=12},
+  rows={{name="Raid member",spawn_id=2,incarnation="3",class_id=2,group=1,health_known=1,health=70}}}
+ local ready={available=0}
+ local profile,revision="RP1|v=all,raid,show",1
+ local p={
+  raidbar_flags=function()return (revision<<4)|3|(state.settings.enabled==1 and 4 or 0)end,
+  raidbars=function(op)return op=="state" and state or op=="presentation" and profile end,
+  readycheck=function()return ready end,
+ }
+ local h=Host.new(root,pack,check,p)
+ local group=pack=="modern" and "Group" or "HUD Group"
+ local overlay="Bastion raid bars###bastionraidbars"
+ local baseDraws,claims,invalidations=0,0,0
+ local invited,stockOpen,failedBegin=false,true,false
+ local painted
+ local api=hs.UI
+ hs={UI=setmetatable({windows={
+  ChildShown=function(window,child)
+   check(window=="GroupWindow" and child=="FollowButton","Wrong stock invitation read")
+   return invited
+  end,
+  Shown=function(window)
+   check(window=="GroupWindow","Suppressed the wrong stock fallback")
+   claims=claims+1;return stockOpen
+  end,
+  Show=function()error("Party suppression changed the stock window preference")end,
+ }},{__index=api})}
+ ui.base_window=function()baseDraws=baseDraws+1;return true end
+ ui.Invalidate=function()invalidations=invalidations+1 end
+ ui.WindowUp=function(name,age)
+  check(name==overlay and age==0,"A stale or different window could suppress Group")
+  return painted==h.frameNumber
+ end
+ local begin=ui.Begin
+ ui.Begin=function(name,...)
+  if name==overlay then
+   if failedBegin then return false end
+   painted=h.frameNumber
+  end
+  return begin(name,...)
+ end
+ h.load("raidbars.lua")
+ local function groupFrame(hidden,message,sameFrame)
+  local baseBefore,claimsBefore=baseDraws,claims
+  h.frame(group,sameFrame)
+  check(hidden and claims==claimsBefore+1 and baseDraws==baseBefore or
+   not hidden and claims==claimsBefore and baseDraws==baseBefore+1,pack.." "..message)
+ end
+ local function paint(hidden,message)
+  h.frame("Bastion Raid Bars")
+  groupFrame(hidden,message,true)
+ end
+ paint(false,"disabled preference covered the underlying Group window")
+ state.settings.hide_group=1
+ paint(true,"visible raid roster did not suppress Group in the same paint")
+ check(invalidations==1,"Preference activation did not invalidate cached HUD drawing")
+ invited=true;paint(false,"incoming group invitation was suppressed")
+ invited=false;stockOpen=false;paint(true,"closed Group preference blocked the fallback claim")
+ state.settings.edit=1;paint(false,"raid frame editing suppressed Group")
+ state.settings.edit=0;paint(true,"exiting raid frame editing did not resume suppression")
+ failedBegin=true;paint(false,"an undrawn raid window suppressed Group")
+ failedBegin=false;paint(true,"recovering raid frame failed to suppress Group")
+ groupFrame(false,"cached suppression survived a paint with no raid window")
+ state.settings.show_empty=1;profile="RP1|v=custom,raid,hide";revision=revision+1
+ paint(false,"an all-hidden roster with empty slots suppressed Group")
+ state.settings.enabled=0
+ ready={available=1,in_raid=1,phase="active",check_id="1",can_respond=1,remaining_seconds=20,self_status="no_response",members={}}
+ h.frame("Bastion Raid Bars")
+ check(h.rendered["Ready##raid-ready-vote"],"Ready-only case did not open a ready check")
+ groupFrame(false,"an independent Ready Check suppressed Group",true)
+ ready.available=0;state.settings.enabled=1;profile="RP1|v=all,raid,show";revision=revision+1
+ ui.WindowUp=nil -- Older Gamepad and Modern hosts use the current paint's stamp.
+ paint(true,"legacy host could not suppress Group")
+ groupFrame(false,"legacy suppression survived a paint with no raid window")
+ state.settings.hide_group=0
+ paint(false,"turning the preference off did not pass through to Group")
+ check(stockOpen==false,"Suppression forced the stock Group window open")
+ h.restore()
+end
+
 print("Raid rich two-pack UI: "..count.." checks passed")

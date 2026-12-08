@@ -5,6 +5,7 @@ local ManagerActions=dofile("lib/raid_manager_actions.lua")
 local Frame=dofile("lib/raidbar_frame.lua")
 local Profiles=Frame.profiles
 local Managed=dofile("lib/raidbar_managed.lua")
+local Party=dofile("lib/raidbar_party.lua")
 BASTION_UI=BASTION_UI or {}
 Panel.invalidate=Frame.invalidate
 Panel.profiles=Profiles
@@ -13,21 +14,35 @@ local function set(p,key,value)
  Panel.message=r and r.ok==1 and ""or r and r.error or "Raid bar settings changed."
  Frame.invalidate()
 end
+local function settingsState()
+ local p,flags=Frame.status(true)
+ if flags&1==0 then return end
+ local state=Frame.state(p)
+ if state and state.available==1 and state.in_zone==1 then return p,state,flags end
+end
+local function drawSettings(p,state,flags,framed)
+ local profile,revision=Frame.presentation(p,flags)
+ Panel.draw(p,state,C.scale(),framed,profile,revision)
+end
+Managed.registerSettings(function()
+ local p,state,flags=settingsState()
+ if not state then
+  C.note("Enter the world to configure Bastion raid bars.","muted")
+  return
+ end
+ drawSettings(p,state,flags,true)
+end)
 ui.window("Bastion Raid Bar Settings",function()
  if not BASTION_UI.raidbars then return end
- local p,flags=Frame.status()
- if flags&1==0 then BASTION_UI.raidbars=false;return end
- local state=Frame.state(p)
- if not state or state.available~=1 or state.in_zone~=1 then BASTION_UI.raidbars=false;return end
+ if Managed.openSettings() then BASTION_UI.raidbars=false;return end
+ local p,state,flags=settingsState()
+ if not state then BASTION_UI.raidbars=false;return end
  local io=ui.GetIO();local scale=C.scale()
  local width=math.min(1100*scale,(io.width or 1280)-40*scale)
  local height=math.min(740*scale,(io.height or 720)-60*scale)
  ui.SetNextWindowPos(((io.width or 1280)-width)/2,((io.height or 720)-height)/2,ui.Cond.FirstUseEver)
  local visible,open=C.begin("Raid Bar Settings",true,1100,740);BASTION_UI.raidbars=open
- if visible then
-  local profile,revision=Frame.presentation(p,flags)
-  Panel.draw(p,state,scale,false,profile,revision)
- end
+ if visible then drawSettings(p,state,flags,false)end
  C.finish()
 end)
 local Overlay=dofile("lib/raidbar_overlay.lua")
@@ -55,10 +70,15 @@ ui.window("Bastion Raid Bars",function()
   showBars=allowed and (not profile or Profiles.show(profile,combat))
  end
  local results=(showBars or showReady) and Ready.results(ready) or nil
+ local hideGroup=false
  if showBars then
   local state=Frame.state(p)
-  if state then Overlay.draw(p,state,nil,set,results,profile,managed)end
+  if state then
+   local drawn=Overlay.draw(p,state,nil,set,results,profile,managed)
+   hideGroup=drawn==true and state.settings.hide_group==1
+  else Overlay.clear()end
  else Overlay.clear()end
+ Party.update(hideGroup)
  if showReady then
   local io=ui.GetIO();local scale=C.scale()
   local width=math.min(550,math.max(1,(io.width or 1280)-16*scale)/scale)
@@ -69,3 +89,4 @@ ui.window("Bastion Raid Bars",function()
   if not open then Ready.close()end
  end
 end)
+Panel.groupHiding=Party.register("Group")

@@ -1,11 +1,13 @@
 hailstone-addon 1
 name bastion
 kind plugin
-version 0.1.0-preview.27
+version 0.1.0-preview.28
 min_client 0.7.3-beta
 author Fryguy
 description Bastion server tools, settings, raid bars and encounter displays.
 caps read,commands,target,actions,move,chat,events,ui,packets,extend,login
 required_tlos none
 suggested_tlos Me,Window,Spell
-package windows-x64 1152146 c49112c3113dea18fa259d7aa931aa2774d2662f125d030f8189242655ffdd44 bastion-0.1.0-preview.27-windows-x64.zip
+package windows-x64 1160525 5e3881f28396a9a187dd7b180048cd44f43bb355d4bbe9becaf3d5816d42f120 bastion-0.1.0-preview.28-windows-x64.zip
+key 2beed064163fe514a6399f4f83d604efb144c1b1e54487792af5a5de60f6437c
+signature 531ab3cdc5c07c83ad4d5ece2d82697847328b76e73ff43ce7e1a016823bce99bd02050432aca47499630d706063bb79e81c014f462de1c34ac19a35097f1e0f
