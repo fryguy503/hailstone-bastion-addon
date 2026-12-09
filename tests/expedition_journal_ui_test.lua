@@ -197,7 +197,8 @@ for _, pack in ipairs({"modern", "gamepad"}) do
   frame()
   combo = nil
   check(table.concat(expeditionItems, "|") == table.concat({"Mistmoore Eclipse", "Midnight Vigil", "Tower of Frozen Shadow",
-    "ToV Broken Accord", "Firefell", "Sleeper's Tomb", future.label}, "|") and
+    "ToV Broken Accord", "Firefell", "Sleeper's Tomb", "Seasonal", "Sanctus Seru", "Grieg's End", "Vex Thal",
+    "Firefell Chapter 2", future.label}, "|") and
     expeditionSelected == "Mistmoore Eclipse" and expeditionFocused == expeditionSelected and #selected == 1,
     "opening the expedition selector omitted a catalog row, lost the current page, or sent a request")
 
@@ -370,6 +371,40 @@ for _, pack in ipairs({"modern", "gamepad"}) do
   click("Luclin")
   combo = nil
   check(shows("Luclin Tester") and not shows("Velious Tester"), "Firefell roster chapter selection ignored the new chapter")
+
+  click("Overview##journal-tab")
+  check(shows("Firefell Chapter 2 encounter guides"), "Firefell status omitted its Chapter 2 guide link")
+  local beforeLuclinSnapshots, beforeLuclinSelections = snapshots, #selected
+  click("##journal-related:firefell-chapter-2")
+  frame()
+  check(showsTitle("Firefell Chapter 2: The Stolen Names") and shows("request luclin"),
+    "Firefell status did not open the chapter guide")
+
+  local luclinGuides = {
+    {"luclin-seasonal", "Luclin Seasonal Raids", "Theta Sigma", "thedeep-thought-horror-overfiend-seasonal", "Whispers from the Deep Mind"},
+    {"unclaimed-dawn-seru", "The Day the Bells Went Sideways", "the sideways bells", "unclaimed-dawn-seru-1", "Quillik"},
+    {"griegs-end", "The House That Forgot Morning", "the forgotten morning", "unclaimed-dawn-house-1", "Porter of the Unpacked Life"},
+    {"vex-thal-stolen-names", "The Court of Stolen Names", "the stolen names", "vex-thal-stolen-names-va-dyn-khar", "Va Dyn Khar"},
+    {"firefell-chapter-2", "Firefell Chapter 2: The Stolen Names", "request luclin", "firefell-chapter-2-nhar-vell", "Nhar"},
+  }
+  harness.width, harness.height = 420, 900
+  for _, guide in ipairs(luclinGuides) do
+    local id, title, entrance, slug, encounter = table.unpack(guide)
+    selectExpedition(id)
+    check(showsTitle(title) and shows(entrance) and showsTitle(encounter), "Luclin expedition missed entry details or guide: " .. id)
+    click("##journal-guide:featured:" .. slug)
+    frame()
+    check(showsTitle(encounter) and shows("Overview"), "Luclin encounter did not open its packaged guide: " .. slug)
+    click("##journal-guide-back")
+    frame()
+    check(showsTitle(title), "Luclin encounter did not return to its expedition: " .. slug)
+  end
+  check(snapshots == beforeLuclinSnapshots and #selected == beforeLuclinSelections,
+    "Luclin static guides queried live state")
+  click("##journal-related:firefell")
+  frame()
+  check(selected[#selected] == "firefell:0" and shows("Chapter access"),
+    "Chapter 2 guide did not return to Firefell live status")
 
   local beforeFutureSnapshots, beforeFutureSelections = snapshots, #selected
   harness.width, harness.height = 420, 900

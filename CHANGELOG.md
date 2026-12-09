@@ -1,5 +1,11 @@
 # Changes
 
+## Unreleased
+
+## 0.1.0-preview.29
+
+- Add Luclin Seasonal, Sanctus Seru, Grieg's End, Vex Thal, and Firefell Chapter 2 to the Expedition Journal in Modern and Gamepad.
+
 ## 0.1.0-preview.28
 
 - Open all Bastion Raid Bars controls in the Modern Unit Frame Manager and draw the managed roster with

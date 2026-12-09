@@ -2,7 +2,7 @@
 local tofsZone = "Tower of Frozen Shadow"
 local tofsEntry = "Keeper Avel Rimeglass in Iceclad"
 
-return {
+local featured = {
   {
     id = "tofs_group",
     label = "ToFS Group",
@@ -91,6 +91,7 @@ return {
   {
     id = "firefell",
     label = "Firefell",
+    related = {id = "firefell-chapter-2", label = "Firefell Chapter 2 encounter guides"},
     title = "The Ember Chronicle",
     art = "firefell",
     bannerTitle = "The Ember\nChronicle",
@@ -131,3 +132,13 @@ return {
     },
   },
 }
+
+for _, entry in ipairs(dofile("lib/expedition_journal_luclin.lua")) do
+  if entry.id == "firefell-chapter-2" then
+    entry.art = "firefell"
+    entry.related = {id = "firefell", label = "Check Firefell chapter access and roster"}
+  end
+  featured[#featured + 1] = entry
+end
+
+return featured

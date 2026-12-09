@@ -8,6 +8,10 @@ Library provides searchable published guides, with zone and encounter-type filte
 
 Use the **Expeditions** selector to switch between Mistmoore Eclipse, Midnight
 Vigil, Tower of Frozen Shadow, the Broken Accord, Firefell, and Sleeper's Tomb.
+It also includes the Luclin seasonal raids, the Sanctus Seru and Grieg's End
+story expeditions, Vex Thal's Court of Stolen Names, and Firefell Chapter 2.
+These guides include entry instructions and are available offline. The Firefell
+Chapter 2 guide links back to Firefell's live chapter access and roster.
 Choose **Group** or **Raid** in the Tower of Frozen Shadow banner. The journal
 remembers the last mode you selected there. The Encounter Library and Copium
 tracker have their own shortcuts.
@@ -37,7 +41,8 @@ request current status before heading to the entry NPC.
 ## Updating the guide catalog
 
 Use a Bastion site checkout with Composer dependencies installed to export the
-published library. Run these commands in a shell that preserves UTF-8 output:
+published library and Luclin expedition pages. Run these commands in a shell
+that preserves UTF-8 output:
 
 ```text
 php tools/export_native_encounter_library.php /path/to/bastion-site > public-encounters.json

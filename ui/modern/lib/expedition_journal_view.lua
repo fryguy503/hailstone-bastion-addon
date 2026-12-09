@@ -224,8 +224,8 @@ local function bannerCopy(mode)
   end
   local info = featuredById[mode]
   local tower = mode == "tofs_group" or mode == "tofs_raid"
-  return info.art or "mistmoore", info.zone .. " / " .. info.subtitle, info.bannerTitle or info.title,
-    info.tagline, tower and tofsModes or nil
+  local eyebrow = info.subtitle and info.zone .. " / " .. info.subtitle or info.zone
+  return info.art or "mistmoore", eyebrow, info.bannerTitle or info.title, info.tagline, tower and tofsModes or nil
 end
 
 local function bannerTitleLines(title, width, ratio)
@@ -672,6 +672,10 @@ local function featuredPage(view, info, snapshot, now, scale, journal, inspectIt
   else
     card("featured-access", 0, accessHeight, access)
   end
+  if info.entry and #info.entry > 0 then
+    heading("How to enter")
+    for _, instruction in ipairs(info.entry) do note(instruction) end
+  end
   local data = snapshot.data
   if data and data.chapters and #data.chapters > 0 then
     local chapters = {}
@@ -683,6 +687,10 @@ local function featuredPage(view, info, snapshot, now, scale, journal, inspectIt
       heading("Chapter access")
       rows("featured-chapters", chapters, true)
     end)
+  end
+  local related = info.related
+  if related and featuredById[related.id] and linkButton(related.label, "##journal-related:" .. related.id, scale) then
+    Model.navigate(view, related.id, true)
   end
   if #info.encounters > 0 then
     ui.Separator()

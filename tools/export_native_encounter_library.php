@@ -4,6 +4,7 @@
 // The export is deliberately independent of a player session or discovery data.
 
 use App\Modules\Library\Services\EncounterJournalService;
+use App\Modules\Library\Services\ExpeditionJournalService;
 use Illuminate\Contracts\Console\Kernel;
 
 if ($argc !== 2 || ! is_dir($argv[1])) {
@@ -67,4 +68,25 @@ if ($guides === []) {
     exit(1);
 }
 
-echo json_encode(['version' => 1, 'guides' => $guides], JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES), "\n";
+$expeditions = [];
+$expeditionJournal = $app->make(ExpeditionJournalService::class);
+foreach (array_keys($expeditionJournal->specials()) as $id) {
+    $entry = $expeditionJournal->find($id);
+    if ($entry === null) {
+        continue;
+    }
+
+    $expeditions[] = [
+        'id' => $id,
+        'label' => $entry['label'],
+        'title' => $entry['title'],
+        'location' => $entry['location'],
+        'overview' => $entry['overview'],
+        'access' => $entry['access'],
+        'entry' => $entry['entry'],
+        'encounters' => array_column($entry['guide'], 'slug'),
+    ];
+}
+
+echo json_encode(['version' => 1, 'guides' => $guides, 'expeditions' => $expeditions],
+    JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES), "\n";
