@@ -54,7 +54,7 @@
 extern "C" {
 #endif
 
-#define HAILSTONE_PLUGIN_ABI 3
+#define HAILSTONE_PLUGIN_ABI 4
 
 #if defined(_WIN32)
 #define HAILSTONE_EXPORT __declspec(dllexport)
@@ -83,7 +83,7 @@ extern "C" {
 #define HAILSTONE_CAP_PACKETS 0x100u
 #define HAILSTONE_CAP_EXTEND 0x200u /* change the client's rules as its server's client does: hooks, set_flag, ... */
 #define HAILSTONE_CAP_LOGIN 0x400u  /* load before the zone-in: at the world login and character select */
-#define HAILSTONE_CAP_NET 0x800u    /* open the plugin's own TCP connections (tcp_open ...) */
+#define HAILSTONE_CAP_NET 0x800u    /* open the plugin's own TCP and WebSocket connections (tcp_open, ws_open ...) */
 #define HAILSTONE_CAP_WEB 0x1000u   /* web pages: /url, /www, the web_* tabs (ABI 3); http(s), within the server's [web] allow */
 
 /* MQ's game states (SetGameState) */
@@ -93,6 +93,11 @@ extern "C" {
 #define GAMESTATE_INGAME 5
 #define GAMESTATE_LOGGINGIN 253
 #define GAMESTATE_UNLOADING 255
+
+/* command_exists' answers */
+#define HAILSTONE_COMMAND_NONE 0
+#define HAILSTONE_COMMAND_ADDED 1 /* AddCommand: a plugin's, a script's or the client's own (/echo, /plugin ...) */
+#define HAILSTONE_COMMAND_GAME 2  /* the game's own slash command */
 
 /* A TLO value the plugin gives back. */
 enum {
@@ -180,7 +185,7 @@ typedef struct HS_Bulk_BuffData {
     int32_t hitcount;
     int32_t spelltype;
     int32_t counterType;
-    int32_t counterTotal;
+    int32_t counterTotal; /* that counter effect's counters left once known, else the spell's base (docs/plugins.md) */
     uint8_t slotType; /* HAILSTONE_BUFF_SLOT_BUFF / _SONG / _DISC*/
 } HS_BulkBuffData;
 /* get_buff_name_data_bulk: HS_Bulk_BuffData with the caster's name in place of its spawn id. One record per buff slot,
@@ -193,7 +198,7 @@ typedef struct HS_Bulk_BuffNameFixedRecord {
     int32_t hitcount;
     int32_t spelltype;
     int32_t counterType;
-    int32_t counterTotal;
+    int32_t counterTotal; /* as get_buff_data_bulk's: the counters left once known, else the spell's base */
     uint8_t slotType; /* HAILSTONE_BUFF_SLOT_BUFF / _SONG / _DISC*/
 } HS_Bulk_BuffNameFixedRecord;
 typedef struct HS_Bulk_PetBuffData {
@@ -506,6 +511,8 @@ enum { HAILSTONE_IN = 0, HAILSTONE_OUT = 1 };
                                                * primary (an older client ignores the bit) */
 #define HAILSTONE_FLAG_SOLO_ADVENTURE 0x200u /* an adventure recruiter takes a request from a player in no group or raid
                                          * (an older client ignores the bit) */
+#define HAILSTONE_FLAG_BLOCK_CLIENT_FAST_CAMP 0x400u /* disable the client's immediate camp shortcut (an older client
+                                                  * ignores the bit) */
 
 /* One of the player's pets (set_pet_list). */
 typedef struct HailstonePet {
@@ -673,7 +680,9 @@ typedef struct HailstoneMapSpawn {
     uint32_t color; /* 0xRRGGBB */
     int32_t layer;  /* the map's layer 0..3: its layer switches hide it */
     char label[64]; /* shown as the map shows its labels; "" the dot alone */
-    uint32_t flags; /* optional. HAILSTONE_MAP_SPAWN_HOVER_LABEL shows label on hover with Labels off */
+    /* HAILSTONE_MAP_SPAWN_HOVER_LABEL shows the label on zone-map hover with Labels off.
+     * Only write flags when the caller supplies the 80-byte record. */
+    uint32_t flags;
 } HailstoneMapSpawn;
 
 /* Optional map presentation ownership. No provider/zero flags keeps stock behavior.
@@ -712,6 +721,8 @@ typedef struct HailstoneSpell {
     uint32_t target_type, skill;
     int32_t is_skill;
     uint32_t gem_icon;
+    /* -- appended in ABI 4: an older client leaves it as the plugin set it (set it to -1 first) -- */
+    int32_t spell_icon; /* the spell's icon (MQ's SpellIcon): a cell of A_SpellIcons, which ui_icon draws */
 } HailstoneSpell;
 
 /* A received game popup, never the native-code consent question. Tokens are host-issued and change for every
@@ -725,6 +736,20 @@ typedef struct HailstoneLargeDialog {
     uint64_t token, camp_token;
     uint32_t popup_id, negative_id, close_id, remaining_ms;
 } HailstoneLargeDialog;
+
+/* ui_icon's kinds: which of the stock UI's icon sheets. */
+#define HAILSTONE_UI_ICON_SPELL 1 /* A_SpellIcons (spells01.tga ..., 40 x 40 cells): a spell's spell_icon */
+#define HAILSTONE_UI_ICON_GEM 2   /* A_SpellGems (gemicons01.tga ..., 24 x 24 cells): a spell's gem_icon */
+
+/* ui_font's kinds. */
+#define HAILSTONE_UI_FONT_EQ 1 /* EverQuest's font table, 0 .. 10 (MacroQuest's GetEQImFont) */
+
+/* ui_icon's answer: the cell's texture as the client's Dear ImGui takes it (an ImTextureID) and its corners in it. */
+typedef struct HailstoneUiImage {
+    uint32_t size; /* initialize to sizeof(HailstoneUiImage) */
+    uintptr_t texture;
+    float u0, v0, u1, v1;
+} HailstoneUiImage;
 
 typedef struct HailstoneItem {
     uint32_t size;
@@ -875,6 +900,9 @@ typedef struct HailstoneHooks {
     const char* (*zone_display_name)(uint32_t zone_id, uint32_t instance_id);
     /* UI + EXTEND. Nonzero supplies a validated map policy; zero abstains. */
     int (*map_policy)(HailstoneMapPolicy* out);
+    /* EXTEND. Requests an inclusive spell ID limit above the stock RoF2 range; 0 abstains. The host validates
+     * the spell file before selecting a limit for the next zone stream. Added later in ABI 4. */
+    uint32_t (*spell_id_limit)(void);
 } HailstoneHooks;
 
 
@@ -892,7 +920,11 @@ typedef struct PluginHostApi {
     const char* (*name)(void* host);           /* the plugin's name */
     void (*log)(void* host, int level, const char* text); /* the client's log: 0 debug .. 3 error */
 
-    /* MQ's WriteChatColor: a line in the chat window (color 0xRRGGBB, 0 the default). */
+    /* MQ's WriteChatColor: a line in the chat window (color 0xRRGGBB, 0 the default). MacroQuest's colour codes in the
+     * text (BEL and a letter, "\ag" ... "\ax", "\a#rrggbb") colour its parts (docs/plugins.md "Colour codes"). Unlike
+     * the other host functions it works from any of the plugin's threads: from one the client does not answer on (not
+     * its own thread, not a lent one) the line waits for the next pulse, as MacroQuest's WriteChatColor posts it to its
+     * main thread; lines from there keep their order. */
     void (*write_chat)(void* host, const char* text, uint32_t color);
     /* MQ's DoCommand: a command line, as typed (${...} parsed), held to the plugin's capabilities. */
     void (*do_command)(void* host, const char* line);
@@ -916,7 +948,9 @@ typedef struct PluginHostApi {
     /* The directory for the plugin's own files (created on demand): writes `out` and returns the length. */
     int (*config_dir)(void* host, char* out, size_t out_size);
     /* The client's Dear ImGui context (ImGui::SetCurrentContext; the plugin must be built with the same Dear ImGui
-     * version), or NULL without HAILSTONE_CAP_UI. */
+     * version), or NULL without HAILSTONE_CAP_UI. Since ABI 4 that is Dear ImGui 1.93.0 (the font and texture rework
+     * of 1.92 changed the context's layout): the client neither calls OnUpdateImGui of a plugin built for an older ABI
+     * nor gives it the context, so rebuild such a plugin against this SDK and that Dear ImGui. */
     void* (*imgui_context)(void* host);
 
     /* ---- ABI 2: server extensions (HAILSTONE_CAP_EXTEND) ---- */
@@ -977,7 +1011,8 @@ typedef struct PluginHostApi {
 
     /* ---- ABI 2: more of the client ---- */
     /* A chat line in one of the game's chat colours (the colour numbers the game's own messages use: 15 yellow,
-     * 2 green, 6 grey ...; 0 the default), where write_chat takes an RGB value. */
+     * 2 green, 6 grey ...; 0 the default), where write_chat takes an RGB value. From another thread it waits for the
+     * next pulse, as write_chat does. */
     void (*write_chat_color)(void* host, const char* text, uint32_t color);
     /* The plugin's folders for the saved server (servers/<profile>/plugin-config/<name>/) and for the character
      * (servers/<profile>/characters/<world>/<character>/plugin-config/<name>/), created on demand: as config_dir,
@@ -1191,6 +1226,157 @@ typedef struct PluginHostApi {
      * reads still need theirs). Added later in ABI 3: test HAILSTONE_HOST_HAS(host, acquire_bulk_buffer) first. */
     unsigned char* (*acquire_bulk_buffer)(void* host, int32_t* size);
     void (*release_bulk_buffer)(void* host);
+    /* READ. The limit selected for ZoneEntry and whether the currently loaded file supports that extension.
+     * Without a compatible request at ZoneEntry, the limit is 45000 and readiness is 0. With no connection or
+     * permission both calls return 0. Before advertising on the wire, check both results. Added later in ABI 4:
+     * check HAILSTONE_HOST_HAS for both fields. */
+    uint32_t (*spell_id_limit)(void* host);
+    int (*spell_data_ready)(void* host);
+    /* Whether a typed "/name" would run a command, looked up as the line would be: HAILSTONE_COMMAND_ADDED when a
+     * plugin, a script or the client itself added it (AddCommand; these come first), else HAILSTONE_COMMAND_GAME when
+     * it is one of the game's own (whose table takes any prefix of its names, and its GM commands only for a GM),
+     * else HAILSTONE_COMMAND_NONE. The leading '/' is optional; a name with a space is none. Needs no capability; 0
+     * off the main thread. Added later in ABI 3: test HAILSTONE_HOST_HAS(host, command_exists) first. */
+    int (*command_exists)(void* host, const char* name);
+    /* Lends the client's thread to the plugin's own threads, for a plugin whose callback waits while a thread of its
+     * own does the work: a script runtime whose script thread runs while OnPulse blocks, as MQ2Mono's C# scripts do.
+     * lend 1, from inside one of the plugin's callbacks on the client's thread: until lend 0, or until that callback
+     * returns, host functions called from any of the plugin's threads work as on the client's thread, with the
+     * plugin's capabilities. Every host call then runs one at a time, the client's thread's own included, so a thread
+     * may call while the callback waits for it; the callback must only wait, not run the client meanwhile (it can't:
+     * nothing of the client runs until it returns). lend 0 returns once a host call another thread is making has
+     * returned. While it lends, a host call the client's thread makes holds that lock until it returns, callbacks it
+     * runs included: such a callback must not wait for the plugin's threads (their calls wait for the lock). lend 1
+     * returns 1 when it started lending, 2 when the plugin already lends (a nested callback: leave the lend 0 to
+     * whoever started it), 0 on a lent thread, outside a callback, inside another plugin's lending callback, or inside
+     * a host call the client's thread makes while this plugin lends (do not wait there). lend 0 returns 1. Needs no
+     * capability. Added later in ABI 4: test HAILSTONE_HOST_HAS(host, lend_thread) first. */
+    int (*lend_thread)(void* host, int lend);
+    /* The folder the scripts' settings go in, <Hailstone folder>/scripts/config/ (MacroQuest.Path[config]; Lua's
+     * mq.configDir), shared by every plugin and script, for every server. Created on demand and written to `out` as
+     * config_dir writes it (the full length returned; cut to fit), 0 when the client has none. Needs no capability.
+     * Added later in ABI 4: test HAILSTONE_HOST_HAS(host, get_scripts_config_dir) first. */
+    int (*get_scripts_config_dir)(void* host, char* out, size_t out_size);
+    /* UI + EXTEND. Arm a one-shot ground aim for the player. Only one owner can aim at a time.
+     * Start returns 1 when armed. Get requires out->size and returns 1 when it writes the current
+     * status and zone identity. CONFIRMED and CANCELLED are consumed by the owner on the first read.
+     * Cancellation affects only the caller's placement. These calls run on the client's own thread.
+     * After the player cancels an aim (Escape, a right click), start returns 0 for that plugin until the
+     * player presses a mouse button over one of the windows (its own button, say).
+     * Check HAILSTONE_WORLD_PLACEMENT via world_capabilities in the world, then check all three
+     * entries with HAILSTONE_HOST_HAS. Added later in ABI 4: test HAILSTONE_HOST_HAS(host,
+     * world_placement_start), world_placement_get and world_placement_cancel first. */
+    int (*world_placement_start)(void* host);
+    int (*world_placement_get)(void* host, HailstoneWorldPlacement* out);
+    void (*world_placement_cancel)(void* host);
+    /* Local chat group. Pass a NUL-terminated title (1 to 80 bytes) and 1 to 32 NUL-terminated rows
+     * (1 to 1024 bytes each). The client copies the strings during the call. Returns 1 accepted, 0 invalid or
+     * unavailable. Needs no capability. Call on the client's thread or on a thread using lend_thread. Use
+     * HAILSTONE_HOST_HAS(host, write_chat_group) before calling this appended ABI 4 service. */
+    int (*write_chat_group)(void* host, const char* title, const char* const* lines, uint32_t count);
+    /* UI. One of the stock UI's icons, from the player's game folder, for the plugin's own Dear ImGui drawing:
+     * `kind` HAILSTONE_UI_ICON_SPELL or _GEM, `icon` the cell (a spell's spell_icon or gem_icon). Writes the texture
+     * and the cell's corners for ImGui::Image (ImTextureRef((ImTextureID)out->texture), size, {u0, v0}, {u1, v1}) and
+     * returns 1; 0 for another kind, a cell the sheets lack, a sheet the game folder lacks, without `ui`, or for a
+     * plugin the client gives no imgui_context. Draw it in the same OnUpdateImGui: a later frame may have replaced
+     * the texture (the UI's art reloads). Call on the client's thread or on a thread using lend_thread. Added later
+     * in ABI 4: test HAILSTONE_HOST_HAS(host, ui_icon) first. */
+    int (*ui_icon)(void* host, int32_t kind, int32_t icon, HailstoneUiImage* out);
+    /* UI. One of the client's fonts for the plugin's own Dear ImGui drawing: an ImFont* of the client's atlas, for
+     * ImGui::PushFont(font, size) (font->LegacySize for its own size). `kind` HAILSTONE_UI_FONT_EQ, `index` 0 .. 10:
+     * EverQuest's font table (MacroQuest's GetEQImFont; the chat window's /chatfontsize fonts), Arial-class at 10,
+     * 12, 14, 15, 16, 20, 24, 20, 24, 14 and 40 px, 5, 6 and 10 bold. NULL for another kind or index, without `ui`,
+     * or for a plugin the client gives no imgui_context. Use it in the same OnUpdateImGui: the client rebuilds its
+     * fonts when the player changes them. The fonts Hailstone ships for plugins, "RobotoRegular" and "RobotoRegular
+     * (Large)" with FontAwesome 4.7 merged in, are found by name in the atlas instead (docs/plugins.md). Call on the
+     * client's thread or on a thread using lend_thread. Added later in ABI 4: test HAILSTONE_HOST_HAS(host, ui_font)
+     * first. */
+    void* (*ui_font)(void* host, int32_t kind, int32_t index);
+    /* Another add-on that runs now, a script or a compiled plugin, by name (any case): writes its installed version as
+     * its manifest gave it ("" for one put in by hand) to `out`, NUL-terminated and cut to fit, and returns 1; 0 when
+     * none of that name runs. An add-on whose manifest `requires` another starts only once that one runs and stops
+     * with it; one it only `wants` it checks here (docs/addons.md "Dependencies"). Needs no capability. Call on the
+     * client's thread or on a thread using lend_thread. Added later in ABI 4: test HAILSTONE_HOST_HAS(host,
+     * addon_version) first. */
+    int (*addon_version)(void* host, const char* name, char* out, size_t out_size);
+    /* Performance. Charges `ms` milliseconds of this frame to the row "Plugin <this plugin>/<name>" of the client's
+     * performance window (its Frame sections table), for work the plugin does for parts of its own: a script host's
+     * scripts, say (HSMono's "e3 pulse"). The row sits inside the plugin's own "Plugin <name> pulse" or "... imgui"
+     * row, which the client times itself. Call it only for work that ran: a frame without the row counts as one in
+     * which that part did nothing, and the table shows in how many frames it ran. `name` is 1 to 64 bytes of
+     * printable ASCII; the same name in one frame adds up. A plugin has up to 32 names; the time of more goes to
+     * "Plugin <this plugin>/(more)". Returns 1 counted, 0 for a bad name or time (negative, not finite), or off the
+     * client's thread. Needs no capability. Added later in ABI 4: test HAILSTONE_HOST_HAS(host, frame_section) first. */
+    int (*frame_section)(void* host, const char* name, float ms);
+    /* The HUD should repaint within delay_ms (0: on its next refresh), for a plugin that keeps its Dear ImGui windows
+     * as last drawn instead of drawing them every refresh (ImGui::SetNextWindowRefreshPolicy with
+     * ImGuiWindowRefreshFlags_TryToAvoidRefresh, then Begin and End). With the UI refresh rate capped, the client
+     * skips a routine refresh when nothing it shows has changed, and a window kept that way does not count as a
+     * change; OnUpdateImGui then runs only when something else repaints, at least once a second. Call this for
+     * when the plugin's kept drawing is next due to change (its data refreshes, a timer it shows), and at once when
+     * something it shows changed. The earliest request wins, and the repaint that meets it meets every request: ask
+     * again after each draw for the next (a request made inside the draw that meets one counts for the next). The
+     * client's thread only, as every host function: from another it does nothing and returns 0.
+     * Returns 1, or 0 without the 'ui' capability. Needs 'ui'. Added later in ABI 4: test
+     * HAILSTONE_HOST_HAS(host, request_ui_refresh) first. */
+    int (*request_ui_refresh)(void* host, uint32_t delay_ms);
+    /* EXTEND: a new player class, an extension past RoF2 for a server with more classes than RoF2's 16. `class_id`
+     * is 17, 18 or 19 (20-35 are the guildmasters). `like_class` is the stock class (1-16) whose rules the client
+     * applies to it wherever this plugin's hooks do not answer: spell levels, skills and their caps, HP / mana /
+     * endurance, songs, items, AAs and the rest. The hooks are asked with the class the rules see (`like_class`),
+     * except spell_level_needed, which is asked with the class itself. `name` (1 to 32 bytes) and `short_name` (0 to
+     * 4; empty shows the name), without control characters, are shown wherever the client names the class, as
+     * set_class_name's are. Everything sent to and read from the server keeps the class's own id. `like_class` 0 takes
+     * this plugin's class back. Returns 1, or 0 when refused (nothing changes; the first refusal writes a line in the
+     * log). The class goes when the plugin unloads, when the server's rules take `extend` away, and when the session
+     * leaves the server; when two plugins or scripts register one id, the latest call wins. Added later in ABI 4: test
+     * HAILSTONE_HOST_HAS(host, register_class) first. */
+    int (*register_class)(void* host, uint32_t class_id, const char* name, const char* short_name,
+                          uint32_t like_class);
+    /* Hosted add-ons (docs/addons.md "Hosted add-ons"): code this plugin runs itself, from a folder its manifest
+     * offers (`hosts <slot> ...`), that the add-on manager installed there. Ask before loading one: the state of the
+     * hosted add-on `name` in this plugin's `slot` (both any case). HAILSTONE_HOSTED_NOT_MANAGED: the manager did not
+     * install it there (a copy put in by hand; this plugin decides, as before). HAILSTONE_HOSTED_MAY_LOAD: load it.
+     * HAILSTONE_HOSTED_MUST_NOT_LOAD: do not, and `why` (may be NULL) gets the reason, NUL-terminated and cut to fit:
+     * the player switched it off in Add-ons, an add-on it requires does not run, the server's add-on policy blocks it,
+     * or its record in installed.txt does not read. The answer can change between calls (a switch, a zone-in): ask at
+     * each load. -1 for a NULL or bad slot or name, or off the client's thread. Needs no capability. Call on the client's thread or on a thread
+     * using lend_thread. Added later in ABI 4: test HAILSTONE_HOST_HAS(host, hosted_addon_status) first. */
+    int (*hosted_addon_status)(void* host, const char* slot, const char* name, char* why, size_t why_size);
+    /* Tells the client this plugin loaded (`running` 1) or unloaded (0) the hosted add-on `name` from its `slot`, so
+     * it counts as running for another add-on's `requires` and for addon_version while it runs. Everything this
+     * plugin reported stops running when it unloads. Returns 1, or 0 when refused: a bad slot or name, or a name the
+     * manager installed as another kind, or into another plugin or slot. Needs no capability. Call on the client's
+     * thread or on a thread using lend_thread. Added later in ABI 4: test HAILSTONE_HOST_HAS(host,
+     * hosted_addon_running) first. */
+    int (*hosted_addon_running)(void* host, const char* slot, const char* name, int running);
+    /* NET. The plugin's own WebSocket connections (docs/plugins.md "WebSocket connections"), shaped like tcp_*:
+     * ws:// and wss:// through the system's own HTTP and TLS (on Linux and macOS the system's libcurl, 8.14.0 or later
+     * with WebSocket support; on Windows WinHTTP), the certificate and host name always checked for wss://.
+     * The request carries no Origin header, no cookies and no subprotocol; a redirect is not followed. Nothing waits
+     * for the network. ws_open starts connecting: a handle above 0, or 0 when refused (no permission,
+     * HAILSTONE_WS_MAX handles not yet given to ws_close, closed ones included; not a ws:// or wss:// address; no
+     * WebSocket support on this system; the log says which). ws_state: 1 connected, 0 still connecting, -1 closed.
+     * ws_send sends the bytes as one binary message (size 0: an empty message; a NULL data pointer sends nothing and
+     * returns 0) and returns the count, or -1 once closed: what the system cannot take yet, and what is sent while
+     * connecting, waits in the client, up to HAILSTONE_WS_SEND_MAX bytes; past that the call returns -1 and the
+     * connection closes. ws_recv gives the bytes of the binary messages that arrived, as one stream (message
+     * boundaries are not kept): the count, 0 for nothing yet, -1 once closed with nothing left. A text message from
+     * the peer closes the connection; pings are answered by the client. ws_error writes why it closed (the HTTP status
+     * of a refused upgrade, a certificate failure, the peer's close code) as eqstr does. ws_close ends one; unloading
+     * the plugin and losing `net` close them all. Added later in ABI 4: test HAILSTONE_HOST_HAS(host, ws_open) first. */
+    int32_t (*ws_open)(void* host, const char* url);
+    int32_t (*ws_state)(void* host, int32_t handle);
+    int64_t (*ws_send)(void* host, int32_t handle, const void* data, size_t size);
+    int64_t (*ws_recv)(void* host, int32_t handle, void* out, size_t out_size);
+    void (*ws_close)(void* host, int32_t handle);
+    int (*ws_error)(void* host, int32_t handle, char* out, size_t out_size);
+    /* Like add_option, with an optional Options section for this add-on. NULL or empty uses General; otherwise
+     * pass a nonblank UTF-8 label of up to 128 bytes without control characters. Returns 0 for an invalid label,
+     * without changing any previously registered option. Re-registering an option by name may move its section.
+     * Needs 'ui'. Added later in ABI 4: test HAILSTONE_HOST_HAS(host, add_option_in_section) first. */
+    int (*add_option_in_section)(void* host, const char* section, const char* name, const char* label, int min, int max,
+                                 HailstoneOptionGetFn get, HailstoneOptionSetFn set, void* user);
     /* READ: current received game popup, 1 available, 0 none/expired. Initialize out->size. */
     int (*get_large_dialog)(void* host, HailstoneLargeDialog* out);
     /* ACTIONS: answer this exact current popup once: button 0 OK, 1 Yes, 2 No, 3 close. Returns 1 consumed (and
@@ -1199,20 +1385,11 @@ typedef struct PluginHostApi {
      * That hint only classifies an actual subsequent camp disconnect; it never sends Logout, advances a timer or
      * asserts server acceptance. A rejected offer keeps the ordinary camp running. Other flags are refused. */
     int (*answer_large_dialog)(void* host, uint64_t token, uint64_t camp_token, int32_t button, uint32_t flags);
-    /* UI + EXTEND. Same proof and frame lifetime as world_surface_patch. Supply a non-NULL work counter
-     * containing the maximum work this query may spend. It returns the number of shared frame work units
-     * actually spent, including the query itself, even on DEFERRED. Zero work requests no query.
-     * Check HAILSTONE_HOST_HAS and HAILSTONE_WORLD_BOUNDED_SURFACE_PATCH before use. */
-    int (*world_surface_patch_bounded)(void* host, const HailstoneWorldSurfacePatch* query,
-                                       HailstoneWorldSurfacePatchResult* out, uint32_t* work);
-    /* UI + EXTEND. For terrain-only reuse, query the same enclosing scene XY box in the source frame and
-     * each reuse frame. It must cover every floor sample and surface patch that supports the saved geometry.
-     * RESOLVED means current animated visuals cannot overlap the box. Reuse requires RESOLVED and the same
-     * epoch and revision (zero is valid). DEFERRED leaves revision unchanged. Does not certify anchors or
-     * submit geometry. Check HAILSTONE_HOST_HAS and HAILSTONE_WORLD_SURFACE_CACHE_REVISION. */
-    int (*world_surface_cache_revision)(void* host, uint64_t frame, uint32_t epoch,
-                                        float min_x, float min_y, float max_x, float max_y, uint32_t* revision);
 } PluginHostApi;
+/* What hosted_addon_status answers. The values are stable. */
+#define HAILSTONE_HOSTED_NOT_MANAGED 0
+#define HAILSTONE_HOSTED_MAY_LOAD 1
+#define HAILSTONE_HOSTED_MUST_NOT_LOAD 2
 /* What use_ability and ability_state take: the kinds of ability the Ability Book lists. The values are stable. */
 enum HS_AbilityKinds {
     HS_ABILITY_SKILL = 0,      /* a skill (Bash, Kick, ...) */
@@ -1249,6 +1426,8 @@ enum HS_AbilityKinds {
 #define HAILSTONE_HOST_HAS(h, field)                                                                                   \
     ((h) && (h)->size >= offsetof(PluginHostApi, field) + sizeof((h)->field) && (h)->field)
 #define HAILSTONE_TCP_MAX 8
+#define HAILSTONE_WS_MAX 4                /* ws_open: handles per plugin not yet given to ws_close */
+#define HAILSTONE_WS_SEND_MAX 16777216    /* ws_send: bytes waiting to be sent per connection (16 MiB) */
 
 /* ---- what a plugin exports (all optional but the first two, which HAILSTONE_PLUGIN defines; declare each with
  * HAILSTONE_API so a C++ plugin exports it under its C name) ----
@@ -1260,6 +1439,10 @@ enum HS_AbilityKinds {
  *   void OnAddSpawn(uint32_t spawn_id);  void OnRemoveSpawn(uint32_t spawn_id);
  *   int  OnIncomingChat(const char* line, uint32_t color);   (HAILSTONE_CAP_EVENTS; the result is ignored, as in MQ)
  *   int  OnFilterChat(const char* line, uint32_t color);     (HAILSTONE_CAP_EVENTS; nonzero hides the line)
+ *   int  OnIncomingPluginScriptChat(const char* line, uint32_t color);
+ *                                   (HAILSTONE_CAP_EVENTS; the lines plugins and scripts write, which the two above
+ *                                   never get: MQ's OnWriteChatColor. MacroQuest's colour codes kept; the result is
+ *                                   ignored. A plugin's own lines too, but not one it writes from inside this call)
  *   void OnUpdateImGui(void);                                (HAILSTONE_CAP_UI)
  *   int  OnPacket(int stream, int direction, HailstonePacket* p);  (HAILSTONE_CAP_PACKETS; nonzero drops it)
  *   const HailstoneHooks* hailstone_plugin_hooks(void);

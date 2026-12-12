@@ -15,7 +15,7 @@ std::vector<std::uint8_t> report(std::uint64_t nonce = 123) {
         native::write(data, 12345 + binary, 8); native::write(data, 98765 + binary, 8);
         for (unsigned n = 0; n < 32; ++n) data.push_back(static_cast<std::uint8_t>(n + binary));
     }
-    constexpr std::string_view version = "0.1.0-preview.1";
+    constexpr std::string_view version = "1.0.0";
     for (std::size_t n = 0; n < 32; ++n) data.push_back(n < version.size() ? static_cast<std::uint8_t>(version[n]) : 0);
     return data;
 }
@@ -24,7 +24,7 @@ int main() try {
     auto bytes = report(); native::Report decoded;
     check(bytes.size() == 168 && native::decode(bytes, decoded), "wire report size or decoder");
     check(decoded.nonce == 123 && decoded.features == 0x3fff && decoded.executable.bytes == 12345 &&
-          decoded.addon.fnv63 == 98766 && decoded.addon_version == "0.1.0-preview.1", "wire fields");
+          decoded.addon.fnv63 == 98766 && decoded.addon_version == "1.0.0", "wire fields");
     const auto pair = native::hex(decoded.executable.sha) + ':' + native::hex(decoded.addon.sha);
     check(native::approved(pair, decoded), "exact binary pair");
     check(native::approved("invalid; " + pair + "\r\n", decoded), "delimited approved pair");

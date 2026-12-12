@@ -86,7 +86,7 @@ for _,pack in ipairs({"modern","gamepad"})do
   check(table.concat(texts," "):find(integrity.reason,1,true)and #calls==0 and #sendCalls==0,"integrity status rendering sent an active request or lost server reason")
   integrity.native_protocol=false;integrity.measured=false;integrity.sent=false;integrity.reason=""
   integrity.legacy_measured=true;integrity.legacy_submitted=false;integrity.legacy_attempts=1
-  integrity.legacy_addon_bytes="2529792";integrity.legacy_checksum="9007199254740993";integrity.addon_version="0.1.0-preview.4"
+  integrity.legacy_addon_bytes="2529792";integrity.legacy_checksum="9007199254740993";integrity.addon_version="1.0.0"
   integrity.status="Legacy DLL report queued";frame();integrityText=table.concat(texts," ")
   check(integrityText:find("Legacy report Measured; waiting to send",1,true)and integrityText:find("Unconfirmed (no acknowledgement)",1,true)
     and not integrityText:find("Accepted",1,true),"legacy queued report claimed server acceptance or lost queue status")
@@ -96,7 +96,7 @@ for _,pack in ipairs({"modern","gamepad"})do
   integrity.status="Legacy DLL report queued";integrity.reason=""
   clicks["Binary details"]=true;frame();integrityText=table.concat(texts," ")
   check(integrityText:find("bastion.dll 2529792 bytes",1,true)and integrityText:find("FNV63 checksum 9007199254740993",1,true)
-    and integrityText:find("Version 0.1.0-preview.4",1,true)and not integrityText:find("EXE / addon",1,true),
+    and integrityText:find("Version 1.0.0",1,true)and not integrityText:find("EXE / addon",1,true),
     "legacy binary details lost exact DLL identity or claimed executable measurement")
   integrity.legacy_submitted=true;integrity.status="Legacy DLL report submitted";frame();integrityText=table.concat(texts," ")
   check(integrityText:find("Legacy report Submitted",1,true)and integrityText:find("Unconfirmed (no acknowledgement)",1,true)

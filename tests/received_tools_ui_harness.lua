@@ -18,6 +18,7 @@ return function(root,pack,ui,eq,check)
   ui.GetIO=function()return{width=h.width,height=h.height,uiScale=h.uiScale,nav_active=true,nav_visible=true}end
   ui.GetFrameCount=function()return h.frame end
   ui.GetTime=function()return 10+h.frame/60 end
+  ui.StateRevision=function()return 1 end -- fixed settings throughout each test
   ui.GetSetting=function()return nil end
   ui.SetSetting=function()error("Panel drawing changed a setting")end
   ui.SetNextWindowSize=function(w,height)

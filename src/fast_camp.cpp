@@ -2,6 +2,7 @@
 #include "fast_camp.h"
 #include <array>
 #include <cctype>
+#include <cstring>
 
 namespace bastion::fast_camp {
 namespace {
@@ -9,9 +10,32 @@ constexpr std::array<Preference,1> preferences{{{"enabled",0,1,0}}};
 constexpr std::uint32_t action_caps=HAILSTONE_CAP_READ|HAILSTONE_CAP_ACTIONS|HAILSTONE_CAP_EXTEND|HAILSTONE_CAP_PACKETS;
 constexpr std::string_view idle_message="Use /fastcamp for one camp. Ordinary camping is unchanged by default.";
 constexpr std::string_view popup_unavailable="Fast-camp offers require a matching Hailstone host. Use /camp for the normal countdown.";
+#if defined(BASTION_OPTIONAL_CAMP_DIALOG) && BASTION_OPTIONAL_CAMP_DIALOG
+// The Bastion popup extension immediately follows ws_error in 0.7.5-bastion.5.
+// 0.7.6-bastion.1 inserted add_option_in_section before it without changing ABI 4.
+// Never call those two slots through a layout selected only by a minimum size.
+struct PopupCallbacks {
+    decltype(PluginHostApi::get_large_dialog) get{};
+    decltype(PluginHostApi::answer_large_dialog) answer{};
+};
+PopupCallbacks popup_callbacks(const PluginHostApi* host) noexcept {
+    if(!host||host->abi!=4)return {};
+    constexpr auto prefix=offsetof(PluginHostApi,ws_error)+sizeof(PluginHostApi::ws_error);
+    constexpr auto old_size=prefix+sizeof(PopupCallbacks);
+    constexpr auto new_size=old_size+sizeof(PluginHostApi::add_option);
+    static_assert(sizeof(void*)!=8||(old_size==1144&&new_size==1152));
+    static_assert(offsetof(PluginHostApi,answer_large_dialog)+sizeof(PluginHostApi::answer_large_dialog)==sizeof(PluginHostApi));
+    if(host->size!=old_size&&host->size!=new_size)return {};
+    PopupCallbacks callbacks{};
+    const auto* tail=reinterpret_cast<const std::byte*>(host)+host->size-sizeof(callbacks);
+    std::memcpy(&callbacks,tail,sizeof(callbacks));
+    return callbacks;
+}
+#endif
 bool popup_services(const PluginHostApi* host) noexcept {
 #if defined(BASTION_OPTIONAL_CAMP_DIALOG) && BASTION_OPTIONAL_CAMP_DIALOG
-    return HAILSTONE_HOST_HAS(host,get_large_dialog)&&HAILSTONE_HOST_HAS(host,answer_large_dialog);
+    const auto callbacks=popup_callbacks(host);
+    return callbacks.get&&callbacks.answer;
 #else
     (void)host;
     return false;
@@ -209,7 +233,8 @@ void Adapter::pulse() {
         if(generation!=generation_)return;
         if(!current||!current->camping||!scope_||current->scope!=*scope_) {cancel();return;}
         HailstoneLargeDialog dialog{};dialog.size=sizeof(dialog);
-        if(!host_->get_large_dialog(host_->host,&dialog))return;
+        const auto read=popup_callbacks(host_).get;
+        if(!read||!read(host_->host,&dialog))return;
         if(generation!=generation_||!armed_)return;
         if(dialog.size<sizeof(dialog)||!dialog.token||!dialog.camp_token||!dialog.remaining_ms||
            (dialog.flags&(HAILSTONE_LARGE_DIALOG_YES_NO|HAILSTONE_LARGE_DIALOG_CAMPING))!=
@@ -219,8 +244,9 @@ void Adapter::pulse() {
         if(generation!=generation_||!armed_)return;
         if(!fresh||!fresh->camping||!scope_||fresh->scope!=*scope_||!supported()) {cancel();return;}
         armed_=starting_=false; // Consume the local request before calling a reentrant host.
-        const bool answered=host_->answer_large_dialog(host_->host,dialog.token,dialog.camp_token,1,
-                                                       HAILSTONE_DIALOG_EXPECT_CAMP_DISCONNECT)!=0;
+        const auto answer=popup_callbacks(host_).answer;
+        const bool answered=answer&&answer(host_->host,dialog.token,dialog.camp_token,1,
+                                           HAILSTONE_DIALOG_EXPECT_CAMP_DISCONNECT)!=0;
         if(generation!=generation_)return;
         message_=answered?"Fast-camp offer accepted locally; waiting for the server to finish camping.":
                           "The fast-camp offer changed or could not be answered. Normal camping continues.";

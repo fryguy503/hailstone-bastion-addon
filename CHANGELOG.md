@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+## 1.0.0
+
+- Move from Preview 29 to stable release numbering. Existing installations can update in place.
+
+- Restore extended spell IDs on Bastion for players with a compatible spell file. All 30 custom Tower of Frozen Shadow clickies can now use their assigned spells.
+- Restore the 200-point spell shield and 18-second duration in the Shield of the Last Ember tooltip when Spell Slot Details is enabled.
+- Keep fast camp working across Bastion Hailstone 0.7.5-bastion.5 and 0.7.6-bastion.1.
+- Reconnect after updating so the server sends the correct spell IDs for equipped and carried items.
+
 ## 0.1.0-preview.29
 
 - Add Luclin Seasonal, Sanctus Seru, Grieg's End, Vex Thal, and Firefell Chapter 2 to the Expedition Journal in Modern and Gamepad.

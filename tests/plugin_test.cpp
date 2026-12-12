@@ -1,6 +1,7 @@
 #include "citadel_test_host.h"
 #include "hailstone_byte_io.h"
 #include <algorithm>
+#include <array>
 #include <iostream>
 extern "C" std::uint32_t hailstone_plugin_abi();
 extern "C" void hailstone_plugin_set_host(const PluginHostApi*);
@@ -52,6 +53,24 @@ int main() { try {
     InitializePlugin(); SetGameState(GAMESTATE_INGAME);
     const auto* hooks=hailstone_plugin_hooks();
     check(hooks && hooks->map_visible && hooks->map_policy && hooks->merchant_right_click,"missing extension hooks");
+    check(hooks->spell_id_limit && hooks->spell_id_limit()==0,"spell expansion before world selection");
+    static std::uint32_t limit=100000;
+    static int ready=1;
+    h.api.spell_id_limit=[](void*) {return limit;};
+    h.api.spell_data_ready=[](void*) {return ready;};
+    const auto zone_entry=[&](bool advertise, int stream=HAILSTONE_STREAM_ZONE, int direction=HAILSTONE_OUT,
+                              std::uint16_t opcode=0x5089, std::size_t size=76) {
+        std::array<std::uint8_t,77> bytes{};
+        for(std::size_t i=0;i<bytes.size();++i) bytes[i]=static_cast<std::uint8_t>(i+1);
+        std::memcpy(bytes.data()+4,"Cleric",7);
+        auto expected=bytes;
+        if(advertise) std::memcpy(expected.data(),"SPX1",4);
+        HailstonePacket entry{opcode,bytes.data(),size};
+        check(!OnPacket(stream,direction,&entry),"zone entry was dropped");
+        check(entry.size==size && entry.opcode==opcode && bytes==expected,
+              "unexpected ZoneEntry change, including name or file checksums");
+    };
+    zone_entry(false);
     HailstoneItem priced_item{};
     priced_item.size=sizeof(priced_item);
     priced_item.id=10001;
@@ -71,6 +90,33 @@ int main() { try {
     Bytes data(560); text(data,36,"BasDev"); HailstonePacket p{}; p.opcode=0x7ceb; p.data=reinterpret_cast<std::uint8_t*>(data.data()); p.size=data.size();
     OnPacket(HAILSTONE_STREAM_WORLD,HAILSTONE_IN,&p);
     check(hooks->map_visible(&s,0)==0,"selected peer lost visibility policy");
+    check(hooks->spell_id_limit()==100000,"Bastion did not request extended spell IDs");
+    zone_entry(true);
+    zone_entry(false,HAILSTONE_STREAM_WORLD);
+    zone_entry(false,HAILSTONE_STREAM_ZONE,HAILSTONE_IN);
+    zone_entry(false,HAILSTONE_STREAM_ZONE,HAILSTONE_OUT,0x5088);
+    for(std::size_t bytes:{0u,75u,77u}) zone_entry(false,HAILSTONE_STREAM_ZONE,HAILSTONE_OUT,0x5089,bytes);
+    HailstonePacket no_data{0x5089,nullptr,76};
+    check(!OnPacket(HAILSTONE_STREAM_ZONE,HAILSTONE_OUT,&no_data),"null ZoneEntry dropped");
+    for(auto ceiling:{0u,45000u,90000u,100001u}) {limit=ceiling;zone_entry(false);}
+    limit=100000;
+    ready=0;zone_entry(false);
+    ready=1;
+    const auto host_size=h.api.size;
+    h.api.size=offsetof(PluginHostApi,spell_data_ready);
+    check(!hooks->spell_id_limit(),"truncated host requested expansion");
+    zone_entry(false);
+    h.api.size=host_size;
+    const auto saved_ready=h.api.spell_data_ready;
+    h.api.spell_data_ready=nullptr;
+    check(!hooks->spell_id_limit(),"missing readiness callback requested expansion");
+    zone_entry(false);
+    h.api.spell_data_ready=saved_ready;
+    const auto saved_limit=h.api.spell_id_limit;
+    h.api.spell_id_limit=nullptr;
+    check(!hooks->spell_id_limit(),"missing limit callback requested expansion");
+    zone_entry(false);
+    h.api.spell_id_limit=saved_limit;
     check(h.functions.contains("twist") && h.functions.contains("fast_camp"),"new module callbacks missing");
     for(const auto* line:{"/twist help","/sing 1","/stoptwist","/fastcamp","/citadel twist help","/bastion stoptwist","/cit fastcamp cancel"})
         check(hooks->command_line(line)!=nullptr,"song/camp command alias escaped addon routing");
@@ -103,7 +149,9 @@ int main() { try {
     check(hooks->map_policy(&policy)==1&&policy.size==offsetof(HailstoneMapPolicy,npc_find_mode)&&
           policy.flags==(policy_flags|HAILSTONE_MAP_POLICY_DISABLE_NPC_FIND)&&policy.npc_find_mode==37&&policy.actor_guides==37,
           "88-byte hosts lost their NPC Find fallback or received out-of-bounds fields");
-    OnBeginZone();policy={};policy.size=sizeof(policy);
+    OnBeginZone();
+    zone_entry(true);
+    policy={};policy.size=sizeof(policy);
     check(hooks->map_policy(&policy)==1&&policy.flags==policy_flags,"zoning released the selected peer's stock-map restrictions");
     check(hooks->map_visible(&s,HAILSTONE_MAP_MARKER)==0&&hooks->map_visible(&s,HAILSTONE_MAP_FIND)==0,
           "zoning selected peer exposed a stale snapshot or another map provider");
@@ -182,7 +230,10 @@ int main() { try {
     }
     check(!h.functions.contains("sentinel") && !h.functions.contains("nameplates"),"excluded addon bundled");
     Bytes zone(76); p.opcode=0x5089; p.data=reinterpret_cast<std::uint8_t*>(zone.data()); p.size=zone.size();
-    OnPacket(HAILSTONE_STREAM_ZONE,HAILSTONE_OUT,&p); check(zone==Bytes(76),"spell negotiation duplicated");
+    OnPacket(HAILSTONE_STREAM_ZONE,HAILSTONE_OUT,&p); check(zone==Bytes(76),"empty name announced spell support");
+    zone.assign(76,std::byte{1});p.data=reinterpret_cast<std::uint8_t*>(zone.data());
+    OnPacket(HAILSTONE_STREAM_ZONE,HAILSTONE_OUT,&p);
+    check(zone==Bytes(76,std::byte{1}),"unterminated name announced spell support");
     p.opcode=0x7d1d; check(!OnPacket(HAILSTONE_STREAM_ZONE,HAILSTONE_IN,&p),"nameplate stream consumed");
     data.assign(560,std::byte{}); text(data,36,"OtherWorld"); p.opcode=0x7ceb; p.data=reinterpret_cast<std::uint8_t*>(data.data()); p.size=data.size();
     OnPacket(HAILSTONE_STREAM_WORLD,HAILSTONE_IN,&p); check(hooks->map_visible(&s,0)==-1,"world switch leaked policy");
@@ -292,6 +343,8 @@ int main() { try {
     p.opcode=0x7ceb;p.data=reinterpret_cast<std::uint8_t*>(data.data());p.size=data.size();
     OnPacket(HAILSTONE_STREAM_WORLD,HAILSTONE_IN,&p);SetGameState(GAMESTATE_INGAME);
     check(!active(),"fallback overrode an explicit non-Bastion announcement");
+    check(!hooks->spell_id_limit(),"another world retained Bastion spell expansion");
+    zone_entry(false);
     ShutdownPlugin();
 
     server.already_in_zone=false;

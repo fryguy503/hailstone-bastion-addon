@@ -1,28 +1,26 @@
 # Public Hailstone SDK snapshot
 
-These MIT-licensed headers are based on Hailstone's public SDK. Preview 8 uses
-the ABI 3 table from client revision `5ffcaccafd2bb119875f4237b9124f58571e7813`
-and includes the optional bounded surface patch and regional surface reuse extensions.
-Preview 21 adds the optional `HailstoneItem.base_value_copper` field from Hailstone
-revision `0271904a5bb208e0bb8436e4d8bb8de8066f086c`. The item record's size determines
-whether the client supplies the field.
+Bastion 1.0.0 uses the MIT-licensed ABI 4 headers from Bastion Hailstone
+`79ca298c5b021e99d24d72a9ad8d511ed2daade8` (0.7.6-bastion.1).
+The LF-normalized SHA-256 digests of the updated headers are
 
-Preview 23 extends the size-versioned `HailstoneWorldFrame` with the optional
-`submit_decal` callback. This works with the bundled ABI 3 host-table prefix
-and with newer clients. The add-on checks the frame size, decal capability
-and callback. Older hosts keep the original terrain-mesh route.
+- `hailstone_plugin.h` — `2094bd1bfe089eb63e7b2900fb6e7763838dd3a8d2ea2718d794371a7914b004`
+- `hailstone_world_geometry.h` — `49443e17db8bfc62f339e7ab67d59cab05594ff50446e55a57f13788962cf0c5`
 
-`hailstone_plugin.h` SHA256
-`f7f09e9f1f7c8f60382a2172d613e29e04ccc974170993bb31c1ee7628b7c828` (LF line endings).
+Fast camp supports the two ABI 4 popup layouts shipped by Bastion 0.7.5-bastion.5
+and 0.7.6-bastion.1. Other table sizes leave ordinary camping available.
 
-The addon uses `HAILSTONE_PLUGIN` to export the public ABI 3 entry points. It uses
-`HAILSTONE_HOST_HAS` before calling optional host services. Raid observations come from
-`get_raid_data_bulk`, and raid targeting and moves use the public host calls.
+Use the matching SDK for production builds. The add-on requests a ceiling of
+100,000 for an identified Bastion world. Both host callbacks must be available
+and report that exact ceiling and compatible spell data before the add-on
+announces SPX1. The host reselects the limit on every zone connection.
+The original character name and file checksums stay unchanged.
 
-When a host provides the optional bounded surface extension, telegraphs can reserve
-native terrain work for other warnings. The optional regional surface revision lets
-telegraphs reuse certified geometry across scenery animation outside the sampled
-region. Older hosts use the original surface patch callback and scene revision.
+The add-on uses `HAILSTONE_HOST_HAS` before calling optional host services.
+Raid observations come from `get_raid_data_bulk`. Raid targeting and
+moves use public host calls. The bundled geometry API supports native decals.
+Builds against compatible SDKs with optional surface extensions detect them
+at configure time.
 
 Map ownership requires the extended map-policy record and a nonzero host-issued world context.
 The addon checks for a usable context before activating on a selected Bastion world.

@@ -1,5 +1,11 @@
 cmake_minimum_required(VERSION 3.25)
-project(hailstone_bastion VERSION 0.1.0 LANGUAGES CXX)
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/VERSION")
+file(READ "${CMAKE_CURRENT_SOURCE_DIR}/VERSION" BASTION_VERSION)
+string(STRIP "${BASTION_VERSION}" BASTION_VERSION)
+if(NOT BASTION_VERSION MATCHES "^[1-9][0-9]*[.](0|[1-9][0-9]*)[.](0|[1-9][0-9]*)$")
+  message(FATAL_ERROR "VERSION must contain a stable MAJOR.MINOR.PATCH release starting at 1.0.0")
+endif()
+project(hailstone_bastion VERSION "${BASTION_VERSION}" LANGUAGES CXX)
 include(CTest)
 option(BASTION_SANITIZE "Address and undefined-behavior sanitizers (GCC/Clang)" OFF)
 if(BASTION_SANITIZE AND NOT MSVC)
@@ -38,7 +44,7 @@ target_sources(bastion_core PRIVATE src/firefell.cpp src/server_commands.cpp src
   src/home_city_protocol.cpp src/home_city_addon.cpp src/raid_ready_check.cpp src/expedition_journal.cpp
   src/tradeskill_plans.cpp
   src/telegraphs_protocol.cpp src/telegraphs_state.cpp src/telegraphs_geometry.cpp src/telegraphs_adapter.cpp src/telegraphs_controls.cpp)
-target_compile_definitions(bastion_core PRIVATE HAILSTONE_HOST)
+target_compile_definitions(bastion_core PRIVATE HAILSTONE_HOST PUBLIC BASTION_ADDON_VERSION="${PROJECT_VERSION}")
 # The Bastion preview and public Hailstone SDKs expose different optional extensions.
 foreach(extension IN ITEMS BOUNDED_SURFACE_PATCH SURFACE_CACHE_REVISION DECALS)
   file(STRINGS "${HAILSTONE_SDK_DIR}/hailstone_world_geometry.h" declaration
@@ -77,7 +83,9 @@ add_executable(bastion_telegraph_geometry_preview tools/telegraph_geometry_previ
 target_link_libraries(bastion_telegraph_geometry_preview PRIVATE bastion_core)
 bastion_warnings(bastion_telegraph_geometry_preview)
 add_custom_command(TARGET bastion POST_BUILD COMMAND ${CMAKE_COMMAND} -E copy_directory
-  "${CMAKE_CURRENT_SOURCE_DIR}/ui" "$<TARGET_FILE_DIR:bastion>/ui")
+  "${CMAKE_CURRENT_SOURCE_DIR}/ui" "$<TARGET_FILE_DIR:bastion>/ui"
+  COMMAND "${CMAKE_COMMAND}" "-Dlibrary=$<TARGET_FILE:bastion>" "-Dversion=${PROJECT_VERSION}"
+          -P "${CMAKE_CURRENT_SOURCE_DIR}/tools/write_version.cmake" VERBATIM)
 install(TARGETS bastion LIBRARY DESTINATION . RUNTIME DESTINATION .)
 install(DIRECTORY ui DESTINATION .)
 if(BUILD_TESTING)
@@ -98,6 +106,8 @@ if(BUILD_TESTING)
   add_test(NAME bastion_server_integrity COMMAND bastion_server_integrity_tests)
   find_package(Python3 3.8 COMPONENTS Interpreter QUIET)
   if(Python3_Interpreter_FOUND)
+    add_test(NAME bastion_release_version COMMAND "${Python3_EXECUTABLE}" -B
+      "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_release_version.py" "$<TARGET_FILE:bastion>" "${PROJECT_VERSION}")
     add_test(NAME bastion_legacy_integrity_approval COMMAND "${Python3_EXECUTABLE}" -B
       "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_prepare_legacy_integrity_approval.py")
   endif()

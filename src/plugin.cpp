@@ -274,6 +274,24 @@ const char* command_impl(const char* line) {
 const char* command(const char* line) noexcept {
     const char* result=nullptr; guarded([&] { result=command_impl(line); }); return result;
 }
+// Bastion selects the spell ceiling for each zone connection independently.
+constexpr std::uint32_t extended_spell_limit = 100000;
+std::uint32_t requested_spell_limit() noexcept {
+    if (!initialized || !selected || !HAILSTONE_HOST_HAS(host, spell_id_limit) ||
+        !HAILSTONE_HOST_HAS(host, spell_data_ready)) return 0;
+    return extended_spell_limit;
+}
+
+void advertise_spell_limit(HailstonePacket& packet) {
+    // RoF2 ZoneEntry has a 4-byte prefix, a 64-byte name and two file CRCs.
+    // The server reads SPX1 in the prefix. Leave the name and both CRCs intact.
+    if (packet.opcode != 0x5089 || !packet.data || packet.size != 76) return;
+    if (!packet.data[4] || !std::memchr(packet.data+4, 0, 64)) return;
+    if (!requested_spell_limit() || host->spell_id_limit(host->host) != extended_spell_limit ||
+        !host->spell_data_ready(host->host)) return;
+    std::memcpy(packet.data, "SPX1", 4);
+}
+
 int packet(int stream,int direction,HailstonePacket* p) {
     if(!initialized || !p) return 0;
     if(stream==HAILSTONE_STREAM_WORLD) {
@@ -304,6 +322,7 @@ int packet(int stream,int direction,HailstonePacket* p) {
         }
     }
     if(selected && stream==HAILSTONE_STREAM_ZONE && direction==HAILSTONE_OUT) {
+        advertise_spell_limit(*p);
         fast_camp.outgoing(p->opcode);
         waypoint.outgoing(*p);
     }
@@ -384,6 +403,7 @@ HAILSTONE_API int OnPacket(int stream,int direction,HailstonePacket* p) noexcept
 HAILSTONE_API const HailstoneHooks* hailstone_plugin_hooks(void) {
     static const auto hooks=[] {
         HailstoneHooks h{}; h.size=sizeof(h); h.command_line=command;
+        h.spell_id_limit=requested_spell_limit;
         h.follow_profile=[](HailstoneFollowProfile* out) { int r=0; guarded([&] { r=follow.follow_profile(out); }); return r; };
         h.mount_profile=[](HailstoneMountProfile* out) { int r=0; guarded([&] { r=follow.mount_profile(out); }); return r; };
         h.map_spawn=[](const HailstoneSpawn* s,HailstoneMapSpawn* out) { int r=0; guarded([&] { r=hub.map_spawn(s,out); }); return r; };

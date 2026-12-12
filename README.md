@@ -4,7 +4,7 @@ A standalone Bastion addon with native Hailstone Lua windows for Modern and Game
 Open **`/bastion`** for tools, character settings, and the searchable server command catalog.
 `/citadel` and `/cit` remain compatible aliases.
 
-Preview 16 requires Hailstone 0.7.3-beta or newer. Bastion uses Hailstone's server add-on services,
+Bastion 1.0.0 targets Bastion Hailstone 0.7.5-bastion.5 or newer. Bastion uses Hailstone's server add-on services,
 modular UI extensions and map ownership.
 The map-local filter panel uses `hs.UI` 1.5. Server-only NPC Find, saved corpse visibility,
 Citadel song timing and server-approved fast camp require the corresponding Hailstone updates.
@@ -37,7 +37,13 @@ See [SDK compatibility](sdk/README.md).
 | Native integration checks | The existing DLL check receives the actual loaded `bastion.dll` checksum before login file checks. Newer servers can challenge the actual Hailstone executable/addon pair. Settings distinguish an unconfirmed legacy submission from explicit native acceptance. Existing game-file checks continue. |
 | Stock Raid window | Delegate Raid Manager List/Grant/Revoke buttons beside the selected member's actions, with reviewed requests and server replies in chat. These controls work independently of the raid-bar overlay. |
 
-Sentinel, nameplates and extended spell IDs are supplied by their existing addons or Hailstone itself.
+Bastion requests extended spell IDs on each zone entry. This enables custom item clicks
+such as Banked Ember and Borrowed Sanctity when the client has the full Bastion spell file.
+If you installed the add-on or updated your spell file while logged in, reconnect to refresh
+the items and spell list. If effects are still missing, check that Hailstone uses your patched
+Bastion game folder.
+
+Sentinel and nameplates are supplied separately.
 No Item Search is bundled.
 
 See the [parity review](docs/PARITY.md) for gaps found, the [validation report](docs/VALIDATION.md),
@@ -154,7 +160,7 @@ ctest --test-dir build --output-on-failure
 
 Lua 5.4 enables the two-pack UI regression tests. With GCC/Clang, add `-DBASTION_SANITIZE=ON`
 for address and undefined-behavior checks, or run `tools/test-sanitizers.sh /path/to/sdk`.
-The checked-in SDK is an MIT-licensed ABI 3 snapshot for standalone builds. Build against the SDK for
+The checked-in SDK is an MIT-licensed ABI 4 snapshot for standalone builds. Build against the SDK for
 the Hailstone client that will load the DLL. Optional host services are checked before use.
 See [SDK provenance and compatibility](sdk/README.md).
 The full UI suite also reads Hailstone's native pack helpers. Providing the companion SDK above
@@ -176,6 +182,22 @@ fallbacks when the required terrain proof is unavailable.
 
 Package with Hailstone's `tools/make_addon.py`. `tools/package.py` stages the plugin,
 Lua windows, license and documentation. Build output and signing keys do not belong in source control.
+
+### Production releases
+
+The add-on uses stable semantic versions starting at 1.0.0. Change `VERSION` before building.
+Increment the patch number for fixes, the minor number for compatible features and the major
+number for breaking changes. Reset lower numbers to zero. CMake uses the same version in
+the plugin and in a local build receipt. Packaging checks both the version and the library hash.
+
+```
+python tools/package.py --client /path/to/hailstone --build build --platform windows-x64 --out release
+```
+
+Sign and verify `release/hailstone-addon.txt` using the existing Bastion add-on identity.
+Copy the verified manifest to the source root. Approve the measured DLL on the server
+before publishing the manifest and ZIP together as a stable GitHub release tagged
+`vMAJOR.MINOR.PATCH`. The minimum client version tracks Hailstone independently.
 
 ## Acceptance limits
 

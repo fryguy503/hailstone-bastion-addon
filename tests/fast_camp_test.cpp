@@ -92,6 +92,26 @@ struct Rig:citadel_test::Host {
     void normal_camp() {addon.observe_command("/camp");addon.outgoing(fast::camp_opcode);camping=true;}
 };
 #if defined(BASTION_OPTIONAL_CAMP_DIALOG) && BASTION_OPTIONAL_CAMP_DIALOG
+void popup_layouts() {
+    Rig older;
+    const auto get=older.api.get_large_dialog;
+    const auto answer=older.api.answer_large_dialog;
+    constexpr auto offset=offsetof(PluginHostApi,ws_error)+sizeof(PluginHostApi::ws_error);
+    auto* bytes=reinterpret_cast<std::byte*>(&older.api);
+    std::memcpy(bytes+offset,&get,sizeof(get));
+    std::memcpy(bytes+offset+sizeof(get),&answer,sizeof(answer));
+    older.api.size=static_cast<std::uint32_t>(offset+sizeof(get)+sizeof(answer));
+    older.has_dialog=true;
+    check(older.addon.start(),"0.7.5 host did not arm fast camp");
+    older.tick();
+    check(older.dialog_reads==1&&older.answers==1,"0.7.5 popup services moved");
+    Rig unknown;
+    unknown.api.size+=16;
+    check(!unknown.addon.start()&&unknown.commands.empty(),"unknown popup service layout was accepted");
+    Rig missing;
+    missing.api.answer_large_dialog=nullptr;
+    check(!missing.addon.start()&&missing.commands.empty(),"missing dialog answer callback was accepted");
+}
 void explicit_offer_and_idle_budget() {
     Rig r;const auto clock=r.clock_reads,players=r.player_reads,spawns=r.spawn_reads,dirs=r.directory_reads;
     for(unsigned i=0;i<600;++i)r.addon.pulse();
@@ -238,7 +258,7 @@ void ordinary_camp_without_popup_support() {
 }
 int main() {try {
 #if defined(BASTION_OPTIONAL_CAMP_DIALOG) && BASTION_OPTIONAL_CAMP_DIALOG
-    explicit_offer_and_idle_budget();unrelated_expired_and_cancelled_offers();preferences_permissions_and_context();strict_actions_and_reentrancy();
+    popup_layouts();explicit_offer_and_idle_budget();unrelated_expired_and_cancelled_offers();preferences_permissions_and_context();strict_actions_and_reentrancy();
     lifecycle_messages_are_session_local();
 #else
     ordinary_camp_without_popup_support();
