@@ -1,4 +1,21 @@
-# Preview validation — 2026-11-17
+# Bastion validation
+
+## 1.1.0
+
+- All 44 Windows x64 add-on suites passed. In isolated profiles, the add-on manager verified all
+  126 files during fresh installation and upgrades from 1.0.0. Automatic and manual checks kept
+  the publisher identity and switches. A modified archive failed verification and left 1.0.0 intact.
+- The Modern software-rendered HUD displayed 43 synthetic members. Dragging a card preserved the
+  selected target. A click selected the member. The context menu opened the Design panel and
+  leaving the raid restored Party. Separate 72-member probes in Modern and Gamepad verified the
+  hitboxes and a health change from 80% to 23%.
+- After closing Factions or Pet Inventory, each made zero state reads and began zero windows over
+  120 draws in both packs. The unpinned planner returned to zero dedicated visibility reads.
+  A 400-marker tracking fixture needed no memorized-spell reads within the base range.
+- Host fixtures covered mock server responses and fast camp. Live server acceptance, physical
+  controller navigation and performance in a real raid remain unverified.
+
+## Preview validation — 2026-11-17
 
 ## Preview 9 raid warning continuity — 2026-11-23
 

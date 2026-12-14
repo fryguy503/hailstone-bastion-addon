@@ -4,7 +4,10 @@ A standalone Bastion addon with native Hailstone Lua windows for Modern and Game
 Open **`/bastion`** for tools, character settings, and the searchable server command catalog.
 `/citadel` and `/cit` remain compatible aliases.
 
-Bastion 1.0.0 targets Bastion Hailstone 0.7.5-bastion.5 or newer. Bastion uses Hailstone's server add-on services,
+Bastion 1.1.0 supports Bastion Hailstone 0.7.5-bastion.5 or newer.
+The integrated Modern HUD and Design panel require 0.7.6-bastion.3 or a client with the same managed-frame API.
+
+Bastion uses Hailstone's server add-on services,
 modular UI extensions and map ownership.
 The map-local filter panel uses `hs.UI` 1.5. Server-only NPC Find, saved corpse visibility,
 Citadel song timing and server-approved fast camp require the corresponding Hailstone updates.
