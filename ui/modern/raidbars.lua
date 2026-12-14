@@ -9,6 +9,11 @@ local Party=dofile("lib/raidbar_party.lua")
 BASTION_UI=BASTION_UI or {}
 Panel.invalidate=Frame.invalidate
 Panel.profiles=Profiles
+local Overlay=dofile("lib/raidbar_overlay.lua")
+Overlay.profiles=Profiles
+Overlay.managed=Managed
+local Preview=dofile("lib/raidbar_preview.lua")
+local readDraft,draftAction,draftProfile=dofile("lib/raidbar_draft.lua").create(Profiles,Panel,Frame)
 local function set(p,key,value)
  local r=p.raidbars("set",key,value)
  Panel.message=r and r.ok==1 and ""or r and r.error or "Raid bar settings changed."
@@ -24,14 +29,39 @@ local function drawSettings(p,state,flags,framed)
  local profile,revision=Frame.presentation(p,flags)
  Panel.draw(p,state,C.scale(),framed,profile,revision)
 end
-Managed.registerSettings(function()
+local function drawDesign(_,_,_,context)
+ if not context then return end
+ local element,tab=context.element,context.tab
+ if element~="Frame" and not ((element=="mana" or element=="endurance") and tab=="Visibility") then return end
+ local p,state,flags=settingsState()
+ if not state then return end
+ local profile,revision=Frame.presentation(p,flags)
+ if Managed.staged and context.serial and revision then
+  local draft=readDraft(context.serial,p,state,profile,revision,C.scale())
+  Panel.drawDesign(draft,state,C.scale(),draft.config,draft.revision,element,tab,context.settings)
+ else Panel.drawDesign(p,state,C.scale(),profile,revision,element,tab,Managed.read()) end
+end
+local function drawPreview(_,_,_,context)
+ local p,state,flags=settingsState()
+ if not state then return end
+ local profile,revision=Frame.presentation(p,flags)
+ if not profile then return end
+ local s,encoded=state.preferences or state.settings
+ if not context.saved then
+  local draft=readDraft(context.serial,p,state,profile,revision,C.scale())
+  profile,encoded=draftProfile(draft)
+  s=draft.draft
+ end
+ return Preview.draw(context,s,profile,Profiles,Overlay,Managed.scale() or context.scale,encoded)
+end
+Managed.registerSettings(drawDesign,function()
  local p,state,flags=settingsState()
  if not state then
   C.note("Enter the world to configure Bastion raid bars.","muted")
   return
  end
  drawSettings(p,state,flags,true)
-end)
+end,draftAction,drawPreview)
 ui.window("Bastion Raid Bar Settings",function()
  if not BASTION_UI.raidbars then return end
  if Managed.openSettings() then BASTION_UI.raidbars=false;return end
@@ -45,9 +75,6 @@ ui.window("Bastion Raid Bar Settings",function()
  if visible then drawSettings(p,state,flags,false)end
  C.finish()
 end)
-local Overlay=dofile("lib/raidbar_overlay.lua")
-Overlay.profiles=Profiles
-Overlay.managed=Managed
 local Ready=Overlay.ready
 local managerStatus={available=1,in_zone=1,in_raid=1,manager_supported=1}
 ui.window("Bastion Raid Bars",function()
@@ -71,14 +98,17 @@ ui.window("Bastion Raid Bars",function()
  end
  local results=(showBars or showReady) and Ready.results(ready) or nil
  local hideGroup=false
+ local owner
  if showBars then
   local state=Frame.state(p)
   if state then
-   local drawn=Overlay.draw(p,state,nil,set,results,profile,managed)
-   hideGroup=drawn==true and state.settings.hide_group==1
+   local drawn
+   drawn,owner=Overlay.draw(p,state,nil,set,results,profile,managed)
+   hideGroup=drawn==true and state.settings.hide_group==1 and state.settings.clickthrough~=1
+    and not (managed and managed.clickThrough)
   else Overlay.clear()end
  else Overlay.clear()end
- Party.update(hideGroup)
+ Party.update(hideGroup,owner)
  if showReady then
   local io=ui.GetIO();local scale=C.scale()
   local width=math.min(550,math.max(1,(io.width or 1280)-16*scale)/scale)

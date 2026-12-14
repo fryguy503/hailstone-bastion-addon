@@ -30,6 +30,8 @@ class Adapter {
     bool write(const Json &body);
     bool retry();
     bool clear_write();
+    bool matches_write(const Json &record) const;
+    void disconnect(std::string message);
     std::filesystem::path outbox_path() const;
     bool queued() const;
     void receive(Request request, std::uint16_t status, Json body);
@@ -48,6 +50,13 @@ class Adapter {
     std::uint64_t sent_at_ = 0, revision_ = 0;
     Request request_ = Request::List;
     std::optional<std::pair<Request, Json>> deferred_;
+    // A throttled write and its reply must keep the original owner and retry payload.
+    struct Submitted {
+        std::string scope;
+        std::filesystem::path file;
+        Json body;
+    };
+    std::optional<Submitted> submitted_;
     Reply reply_;
     std::string scope_, pinned_scope_, pinned_id_;
     std::string message_;

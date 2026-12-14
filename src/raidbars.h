@@ -2,6 +2,7 @@
 
 #include "hailstone_plugin.h"
 #include "citadel_preferences.h"
+#include "raid_snapshot.h"
 #include <array>
 #include <cstdint>
 #include <filesystem>
@@ -50,29 +51,33 @@ public:
     void game_state(int state);
     void begin_zone();
     void pulse() {}
+    void invalidate_pets() noexcept { pets_dirty_ = true; }
     bool command(std::string_view args);
 private:
     struct RosterState {
         std::uint64_t revision = 0, owner_incarnation = 0;
         std::size_t count = 0;
     };
-    bool sample(RosterState& roster, std::vector<Row>& rows);
     bool observe_player(HailstonePlayer& player) const;
     void clear_roster();
     void load_settings();
-    bool save_settings();
-    std::string_view save_presentation(std::string_view);
-    bool select(const std::vector<Row>& rows, std::uint32_t, std::uint64_t);
+    Settings editable_settings() const;
+    void finish_management();
+    bool commit(Settings next, std::optional<std::string_view> layout = {});
+    bool select(const std::vector<Row>& rows, std::uint32_t, std::uint64_t, std::string_view intent,
+                std::uint32_t pet_id, std::uint64_t pet_incarnation);
+    void observe_pets(bool force);
+    bool sample(RosterState&, std::vector<Row>&, bool refresh_pets = false);
     static int callback(void*, const HailstoneArgs*, HailstoneOut*) noexcept;
     static int flags_callback(void*, const HailstoneArgs*, HailstoneOut*) noexcept;
     static int stock_callback(void*, const HailstoneArgs*, HailstoneOut*) noexcept;
     int ui(const HailstoneArgs*, HailstoneOut*);
     int stock_action(const HailstoneArgs*, HailstoneOut*);
     const PluginHostApi* host_ = nullptr;
-    Settings settings_;
+    Settings settings_, preferences_;
     std::filesystem::path file_;
     CharacterDirectory directory_cache_;
-    std::string identity_, error_;
+    std::string error_;
     std::string presentation_;
     std::int64_t presentation_revision_ = 0;
     struct ManagerReview {
@@ -106,7 +111,17 @@ private:
     };
     RosterState roster_state_;
     bool roster_locked_ = false;
-    std::vector<ManagerMember> roster_members_;
+    std::vector<ManagerMember> roster_members_, members_scratch_;
+    raid::Snapshot snapshot_;
+    std::vector<Row> observed_, rows_scratch_;
+    std::vector<std::size_t> order_;
+    struct PetOwner {
+        std::size_t index = 0;
+        std::array<std::uint32_t, 4> ids{};
+    };
+    std::map<std::uint32_t, PetOwner> owners_;
+    std::uint64_t last_pet_scan_ = 0;
+    bool pets_dirty_ = true;
     std::array<std::uint32_t,13> group_counts_{};
     std::uint32_t local_group_ = 0;
     bool selected_ = false, in_zone_ = false, initialized_ = false, local_leader_ = false;

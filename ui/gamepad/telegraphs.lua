@@ -15,6 +15,6 @@ end)
 
 ui.window("Bastion Encounter Warnings",function()
  local p=Host.FramePlugin()
- local telegraphs=p and p.telegraphs
+ local telegraphs=Host.FrameMayShow(p,"telegraphs") and p.telegraphs
  if telegraphs then drawAlerts(telegraphs("fallback", "visible")) end
 end)

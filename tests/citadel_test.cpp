@@ -35,6 +35,8 @@ struct Rig {
     };
     std::vector<RaidMember> raid;
     unsigned roster_reads=0, player_reads=0, directory_reads=0;
+    unsigned gem_reads=0, self_reads=0;
+    std::function<void(Rig&)> on_gem;
     bool roster_available=true, partial_roster=false;
     std::uint32_t failed_member=0, truncated_member=0;
     std::function<void(Rig&)> on_roster;
@@ -54,6 +56,7 @@ struct Rig {
         api.get_spawn=[](void* h,std::uint32_t id,HailstoneSpawn* s) {
             auto& r=*static_cast<Rig*>(h);
             if (id==r.me.id) {
+                ++r.self_reads;
                 if (!r.spawn_available) return 0;
                 *s=r.me;
                 return 1;
@@ -92,7 +95,12 @@ struct Rig {
             }
             return length;
         };
-        api.get_memorized_spell=[](void* h,std::uint32_t index) { return index==0 ? static_cast<Rig*>(h)->technique : 0u; };
+        api.get_memorized_spell=[](void* h,std::uint32_t index) {
+            auto& r=*static_cast<Rig*>(h);
+            ++r.gem_reads;
+            if (const auto callback=r.on_gem) callback(r);
+            return index==0 ? r.technique : 0u;
+        };
         api.add_ui_function=[](void* h,const char*,HailstoneUiFn fn,void* owner) {
             auto& r=*static_cast<Rig*>(h);r.ui=fn;r.ui_owner=owner;return 1;
         };
@@ -156,6 +164,37 @@ void maps() {
 HailstoneSpawn map_actor() {
     HailstoneSpawn actor{};actor.size=sizeof(actor);actor.id=20;actor.incarnation=200;
     actor.is_npc=1;actor.class_id=1;std::memcpy(actor.name,"MapFixture",11);return actor;
+}
+void map_tracking_work() {
+    Rig r;
+    HailstoneMapSpawn mark{};mark.size=sizeof(mark);
+    auto actor=map_actor();
+    r.player_reads=r.self_reads=r.gem_reads=0;
+    for (std::uint32_t i=0;i<400;++i) {
+        actor.id=2+i;
+        actor.incarnation=20+i;
+        actor.x=static_cast<float>(i%243);
+        check(r.hub.map_spawn(&actor,&mark)==1,"nearby tracker marker was hidden");
+    }
+    check(r.player_reads==400 && r.self_reads==400 && r.gem_reads==0,
+          "a dense pass repeated player reads or checked gems inside base range");
+    actor.x=10000;
+    check(r.hub.map_visible(&actor,HAILSTONE_MAP_MARKER)==0 && !r.gem_reads,
+          "out-of-reach actor needed a spell scan");
+    actor.x=252;
+    r.technique=7864;
+    check(r.hub.map_spawn(&actor,&mark)==1 && r.gem_reads==1,"tracking scanned beyond the deciding spell");
+    r.technique=0;
+    check(r.hub.map_spawn(&actor,&mark)==0,"removed technique left the earlier marker visible");
+    r.technique=7864;
+    r.on_gem=[](Rig& host) {
+        host.on_gem={};
+        host.hub.peer(false);host.hub.peer(true);
+    };
+    check(r.hub.map_spawn(&actor,&mark)==0,"a provider switch during spell observation admitted a stale marker");
+    check(r.hub.map_spawn(&actor,&mark)==1,"fresh provider did not resume tracking");
+    r.on_gem=[](Rig& host) { host.on_gem={};host.hub.begin_zone(); };
+    check(r.hub.map_visible(&actor,HAILSTONE_MAP_MARKER)==0,"zone transition admitted a stale marker");
 }
 void map_tracking_policy() {
     Rig r;auto actor=map_actor();actor.x=242;actor.z=100000;
@@ -550,4 +589,4 @@ void visibility_work() {
     r.call("state");check(r.player_reads>0&&r.directory_reads>0,"visible hub did not obtain current full state");
     r.hub.begin_zone();check(r.call("visibility").numbers.at("active")==0,"zoning retained visible hub admission");
 }
-int main() { try { visibility_work(); maps(); map_tracking_policy(); map_filters_and_social_visibility(); map_raid_cache_scaling(); map_raid_cache_lifetime(); map_raid_cache_failures(); map_raid_cache_reentrancy(); map_lifecycle_and_server_find(); map_policy_ownership(); map_group_filter_and_find(); map_gm_category_choices(); map_revision_and_settings_lifetime(); map_retained_control_lifetime(); sales(); std::cout<<checks<<" Citadel checks passed\n"; return 0; } catch(const std::exception& e) { std::cerr<<e.what()<<'\n'; return 1; } }
+int main() { try { visibility_work(); maps(); map_tracking_work(); map_tracking_policy(); map_filters_and_social_visibility(); map_raid_cache_scaling(); map_raid_cache_lifetime(); map_raid_cache_failures(); map_raid_cache_reentrancy(); map_lifecycle_and_server_find(); map_policy_ownership(); map_group_filter_and_find(); map_gm_category_choices(); map_revision_and_settings_lifetime(); map_retained_control_lifetime(); sales(); std::cout<<checks<<" Citadel checks passed\n"; return 0; } catch(const std::exception& e) { std::cerr<<e.what()<<'\n'; return 1; } }

@@ -343,7 +343,7 @@ local function drawSidebar(action, state, view, scale)
   if #(state.plans or {}) == 0 and state.fresh then note("No saved plans yet.", colors.muted) end
   rule()
   if button("Import browser saves", available, 28 * scale, false, true) then view.import = not view.import end
-  if button("Refresh", available, 28 * scale, false, ready(state) and not state.queued) then
+  if button("Refresh", available, 28 * scale, false, not state.pending and (not state.available or not state.queued)) then
     view.requestedPlan = nil
     action("refresh")
   end
@@ -365,7 +365,7 @@ local function drawQueued(action, state, view, scale)
     ui.SameLine()
     if button("Cancel discard", nil, 27 * scale, false, true) then view.discardPending = false end
   else
-    if button("Retry sync", nil, 27 * scale, true, not state.pending) then action("retry") end
+    if button("Retry sync", nil, 27 * scale, true, ready(state)) then action("retry") end
     ui.SameLine()
     if button("Review pending edit", nil, 27 * scale, false, not state.pending) then view.discardPending = true end
   end
@@ -566,6 +566,13 @@ end
 local function drawWorkspace(action, state, view, scale)
   note("BASTION", colors.gold)
   rule()
+  if not state.available then
+    heading("Tradeskill Plans")
+    visibleStatus(state)
+    if state.queued then note("Your local edit is kept until the account is verified.", colors.muted) end
+    if button("Refresh", nil, 28 * scale, true, not state.pending) then action("refresh") end
+    return
+  end
   split("##tradeskill-plans", scale, 192, 650,
     function() drawSidebar(action, state, view, scale) end,
     function() drawPlan(action, state, view, scale) end)
@@ -740,9 +747,16 @@ function Planner.register(frame)
   ui.window("Bastion Tradeskill Plans", function()
     local plugin = Host.FramePlugin()
     local visibility
-    if not previousScope and not view.pin then
+    if not view.pin then
       local active, shown, legacy = Host.FrameVisibility(plugin, "tradeskill_plans")
-      if not active or not shown then return end
+      if not active or not shown then
+        if previousScope then
+          previousScope, lastShown, cachedState, cachedRevision = nil, false, nil, nil
+          view = newView()
+          clearInventory()
+        end
+        return
+      end
       visibility = legacy
     end
     local action = plugin and plugin.tradeskill_plans
@@ -794,6 +808,11 @@ function Planner.register(frame)
     end
     local state = cachedState
     if not state then return end
+    if not state.available then
+      -- The native provider retains the owner of a queued edit across a service outage.
+      -- Reconnect through the account list before showing plans or accepting edits.
+      view.pinnedPlan, view.requestedPlan, view.browser, view.discardPending = nil, nil, false, false
+    end
     if visibility.shown and not state.plan and state.plans and state.plans[1] and editable(state)
         and not view.requestedPlan then
       local id = state.plans[1].id
@@ -802,7 +821,7 @@ function Planner.register(frame)
       end
       openPlan(action, view, id)
     end
-    if view.pin then
+    if view.pin and state.available then
       if state.plan and state.plan.id == view.pin then
         view.pinnedPlan = state.plan
       elseif state.pinned_plan and state.pinned_plan.id == view.pin then

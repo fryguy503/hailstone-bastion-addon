@@ -65,6 +65,17 @@ for _, pack in ipairs({"modern", "gamepad"}) do
   draw()
   check(calls[#calls-1][1] == "set" and calls[#calls-1][2] == "enabled" and calls[#calls-1][3] == 0, "data setting only")
   check(calls[#calls][1] == "set" and calls[#calls][2] == "distance" and calls[#calls][3] == 23.25, "distance preserved")
+  local active,before=true,#calls
+  ui.IsItemActive=function()return active end
+  ui.IsItemDeactivatedAfterEdit=function()return not active end
+  state.settings_revision="123"
+  for distance=20,40 do changed.distance=distance;draw()end
+  check(#calls==before,"follow slider saved while dragging")
+  active=false;draw();draw()
+  check(#calls==before+1 and calls[#calls][3]==40 and calls[#calls][4]=="123","follow gesture did not save once")
+  active=true;changed.distance=24;draw()
+  state.settings_revision="124";active=false;draw()
+  check(#calls==before+1,"follow gesture wrote to a different settings revision")
   local beforeRetire=#calls;state.active=0;clicks["Follow selected player"]=true;draw()
   check(#calls==beforeRetire and not BASTION_UI.citadel_follow,"Retired server panel accepted an action or retained its open flag")
   local beforeReads=stateReads;for _=1,120 do draw()end

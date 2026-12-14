@@ -22,6 +22,7 @@
 #include "fast_camp.h"
 #include "waypoint.h"
 #include <algorithm>
+#include <chrono>
 #include <cstring>
 #include <exception>
 #include <string>
@@ -66,9 +67,12 @@ int ui_visibility(void*, const HailstoneArgs*, HailstoneOut* out) noexcept {
         const auto flags = [](const auto& window, int shift) {
             return window.active() ? (window.shown() ? 3 : 1) << shift : 0;
         };
-        // Two bits per window, in the order shared with bastion_host.lua: active, shown.
+        // Six pairs (active, shown) followed by optional wake-up hints. Bit 12
+        // distinguishes quiet windows from an older provider with no hints.
+        const int hints = selected ? (1 << 12) | (journal.shown() ? 1 << 13 : 0) |
+                                     (telegraphs.may_warn() ? 1 << 14 : 0) : 0;
         result.number(flags(hub, 0) | flags(factions, 2) | flags(home, 4) |
-                      flags(pets, 6) | flags(expeditions, 8) | flags(tradeskill_plans, 10));
+                      flags(pets, 6) | flags(expeditions, 8) | flags(tradeskill_plans, 10) | hints);
         return 1;
     });
 }
@@ -128,6 +132,36 @@ const char* describe_item(const HailstoneItem* item) {
 template<class F> void guarded(F&& action) noexcept {
     bastion::services::guarded_ui(host,[&] { action(); return 1; });
 }
+
+// An individual adapter may invoke a throwing host service, even during teardown. Retire its
+// session before continuing, then retry it only after the next successful peer selection.
+template<class Module> bool retired = false;
+template<class Module, class F> void visit(Module& module, F& operation) noexcept {
+    try {
+        operation(module);
+    } catch (...) {
+        retired<Module> = true;
+        bastion::services::observing=nullptr;
+        try { module.peer(false); } catch (...) {}
+        using Clock=std::chrono::steady_clock;
+        static auto next=Clock::time_point{};
+        const auto now=Clock::now();
+        if (now>=next) {
+            next=now+std::chrono::seconds(30);
+            try {
+                if (HAILSTONE_HOST_HAS(host,log)) host->log(host->host,3,"Bastion disabled a module after a lifecycle callback failed.");
+            } catch (...) {}
+        }
+    }
+}
+template<class F> void each_module(F operation) noexcept {
+    visit(waypoint,operation);
+    visit(hub,operation); visit(follow,operation); visit(raid,operation); visit(ready_check,operation);
+    visit(journal,operation); visit(factions,operation); visit(expeditions,operation); visit(pets,operation);
+    visit(tradeskill_plans,operation); visit(item_discovery,operation); visit(home,operation);
+    visit(gear,operation); visit(telegraphs,operation); visit(firefell,operation); visit(commands,operation);
+    visit(integrity,operation); visit(twist,operation); visit(fast_camp,operation);
+}
 void peer(bool value) {
     bool map_support=false;
     if(value && HAILSTONE_HOST_HAS(host,get_map_policy)) {
@@ -146,12 +180,11 @@ void peer(bool value) {
         if(HAILSTONE_HOST_HAS(host,log)) host->log(host->host,2,"Bastion addon requires server addon services and map policy revision/context support; features remain inactive.");
     }
     selected=value;
-    waypoint.peer(value);
-    hub.peer(value); follow.peer(value); raid.peer(value); ready_check.peer(value); journal.peer(value); twist.peer(value); fast_camp.peer(value);
-    tradeskill_plans.peer(value);
-    factions.peer(value); expeditions.peer(value); pets.peer(value);
-    home.peer(value); gear.peer(value); telegraphs.peer(value); firefell.peer(value); commands.peer(value); integrity.peer(value); kinbound.clear();
-    item_discovery.peer(value);
+    each_module([value]<class Module>(Module& module) {
+        module.peer(value);
+        retired<Module> = false;
+    });
+    kinbound.clear();
 }
 std::string lower(std::string_view text) {
     std::string result(text);
@@ -173,13 +206,9 @@ void state(int value) {
     }
     // With no cached rules or a late consent, required plugins can first load at zone-in.
     if (value==GAMESTATE_INGAME && !selected && !saw_world_announcement && official_world()) peer(true);
-    waypoint.game_state(value);
-    hub.game_state(value); follow.game_state(value); raid.game_state(value); ready_check.game_state(value); journal.game_state(value);
-    tradeskill_plans.game_state(value);
-    factions.game_state(value); expeditions.game_state(value); pets.game_state(value);
-    home.game_state(value); gear.game_state(value); telegraphs.game_state(value); firefell.game_state(value);
-    item_discovery.game_state(value);
-    integrity.game_state(value); twist.game_state(value); fast_camp.game_state(value);
+    each_module([value](auto& module) {
+        if constexpr (requires { module.game_state(value); }) module.game_state(value);
+    });
     if(value==GAMESTATE_CHARSELECT || value==GAMESTATE_PRECHARSELECT || value==GAMESTATE_UNLOADING) kinbound.clear();
 }
 std::string_view word(std::string_view& text) {
@@ -367,31 +396,28 @@ HAILSTONE_API void InitializePlugin(void) noexcept { guarded([] {
 HAILSTONE_API void ShutdownPlugin(void) noexcept { guarded([] {
     initialized=false; peer(false);
     if (HAILSTONE_HOST_HAS(host, remove_ui_function)) {
-        host->remove_ui_function(host->host, "ui_visibility");
-        host->remove_ui_function(host->host, "waypoint");
+        guarded([] { host->remove_ui_function(host->host, "ui_visibility"); });
+        guarded([] { host->remove_ui_function(host->host, "waypoint"); });
     }
-    waypoint.set_host(nullptr);
-    hub.set_host(nullptr); follow.set_host(nullptr); raid.set_host(nullptr); ready_check.set_host(nullptr); journal.set_host(nullptr);
-    tradeskill_plans.set_host(nullptr);
-    factions.set_host(nullptr); expeditions.set_host(nullptr); pets.set_host(nullptr);
-    item_discovery.set_host(nullptr);
-    home.set_host(nullptr); gear.set_host(nullptr); telegraphs.set_host(nullptr); firefell.set_host(nullptr); commands.set_host(nullptr); integrity.set_host(nullptr); twist.set_host(nullptr); fast_camp.set_host(nullptr);
+    each_module([](auto& module) { module.set_host(nullptr); });
 }); }
 HAILSTONE_API void SetGameState(int value) noexcept { guarded([&] { state(value); }); }
 HAILSTONE_API void OnZoned(void) noexcept { guarded([] { state(GAMESTATE_INGAME); }); }
 HAILSTONE_API void OnBeginZone(void) noexcept { guarded([] {
-    waypoint.begin_zone();
-    hub.begin_zone(); follow.begin_zone(); raid.begin_zone(); ready_check.begin_zone(); journal.begin_zone(); factions.begin_zone(); expeditions.begin_zone(); pets.begin_zone();
-    tradeskill_plans.begin_zone();
-    item_discovery.begin_zone();
-    home.begin_zone(); gear.begin_zone(); telegraphs.begin_zone(); firefell.begin_zone(); twist.begin_zone(); fast_camp.begin_zone();
+    each_module([](auto& module) {
+        if constexpr (requires { module.begin_zone(); }) module.begin_zone();
+    });
 }); }
+HAILSTONE_API void OnAddSpawn(std::uint32_t) noexcept { raid.invalidate_pets(); }
+HAILSTONE_API void OnRemoveSpawn(std::uint32_t) noexcept { raid.invalidate_pets(); }
 HAILSTONE_API void OnPulse(void) noexcept { guarded([] {
-    waypoint.pulse();
-    hub.pulse(); follow.pulse(); raid.pulse(); ready_check.pulse(); journal.pulse(); factions.pulse(); expeditions.pulse(); pets.pulse();
-    tradeskill_plans.pulse();
-    item_discovery.pulse();
-    home.pulse(); gear.pulse(); telegraphs.pulse(); firefell.pulse(); integrity.pulse(); twist.pulse(); fast_camp.pulse();
+    if (!initialized) return;
+    bastion::services::PulseContext observations(host);
+    each_module([]<class Module>(Module& module) {
+        if constexpr (requires { module.pulse(); }) {
+            if (!retired<Module>) module.pulse();
+        }
+    });
 }); }
 HAILSTONE_API int OnIncomingChat(const char* line,std::uint32_t) noexcept {
     if(initialized && selected && line) guarded([&] { twist.incoming_chat(line); });

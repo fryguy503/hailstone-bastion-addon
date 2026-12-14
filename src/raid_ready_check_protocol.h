@@ -35,6 +35,7 @@ struct Member {
     uint8_t group;
     Status status;
     Capability capability;
+    bool operator==(const Member&) const = default;
 };
 
 struct Snapshot {

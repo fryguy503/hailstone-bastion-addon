@@ -215,7 +215,7 @@ int Adapter::ui(const HailstoneArgs* args,HailstoneOut* out) {
             result.array("entries");
             has_output = true;
         };
-        if (selected_ && in_zone_ && session_.active_count() != 0 && HAILSTONE_HOST_HAS(host_, monotonic_ms)) {
+        if (may_warn() && HAILSTONE_HOST_HAS(host_, monotonic_ms)) {
             const auto now = host_->monotonic_ms(host_->host);
             const auto tick = static_cast<std::uint32_t>(now);
             const bool fresh = last_frame_clock_ && now >= *last_frame_clock_ && now - *last_frame_clock_ <= 1000;
@@ -267,24 +267,31 @@ int Adapter::ui(const HailstoneArgs* args,HailstoneOut* out) {
     if (*op == "command") { const auto line = services::argument(host_,args,1,192); if (line) command(*line); }
     else if (*op == "set") {
         const auto key = services::argument(host_,args,1,16); HailstoneValue value{};
-        if (key && host_->arg(host_->host,args,2,&value) && value.kind == HAILSTONE_INT) preferences_.set(*key,value.i);
+        const auto expected = services::argument(host_,args,3,20);
+        if (expected && *expected != std::to_string(preferences_.revision())) {
+            message_ = "Settings changed during editing. Try again.";
+        } else if (key && host_->arg(host_->host,args,2,&value) && value.kind == HAILSTONE_INT) {
+            message_.clear();
+            preferences_.set(*key,value.i);
+        }
     } else if (*op == "preset") {
         const auto name = services::argument(host_,args,1,16);
         if (name && (*name == "bastion" || *name == "contrast")) {
             const bool contrast = *name == "contrast";
-            preferences_.set("unified_colors",1); preferences_.set("contrast_edges",1);
-            preferences_.set("edge_width",contrast ? 48 : 32);
-            preferences_.set("hostile",contrast ? 0xb8ff675e : 0x9cf06b63);
-            preferences_.set("friendly",contrast ? 0xb071baff : 0x944fa9f5);
-            preferences_.set("neutral",contrast ? 0xb8ffd67a : 0x9ce6bd67);
-            preferences_.set("safe",contrast ? 0xb05ce6b6 : 0x944ed6aa);
-            report(contrast ? "High contrast encounter palette saved." : "Bastion encounter palette saved.");
+            const auto saved = preferences_.set_many({
+                {"unified_colors",1}, {"contrast_edges",1}, {"edge_width",contrast ? 48 : 32},
+                {"hostile",contrast ? 0xb8ff675e : 0x9cf06b63}, {"friendly",contrast ? 0xb071baff : 0x944fa9f5},
+                {"neutral",contrast ? 0xb8ffd67a : 0x9ce6bd67}, {"safe",contrast ? 0xb05ce6b6 : 0x944ed6aa}
+            });
+            if (!saved) report(preferences_.error());
+            else report(contrast ? "High contrast encounter palette saved." : "Bastion encounter palette saved.");
         }
     } else if (*op != "state") return 0;
     result.begin(); result.boolean("active",selected_ && in_zone_); result.boolean("ready",session_.ready());
     result.number("markers",static_cast<std::int64_t>(session_.active_count()));
     result.number("local_count",static_cast<std::int64_t>(local_.size())); result.number("local_submitted",local_submitted_);
     result.string("message",message_); result.string("error",preferences_.error());
+    result.identity("settings_revision",preferences_.revision());
     result.key("settings"); result.begin();
     for (const auto& def : definitions) result.number(def.key,preferences_.get(def.key));
     result.end(); result.end(); return 1;

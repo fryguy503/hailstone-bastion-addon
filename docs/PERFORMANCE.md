@@ -1,4 +1,18 @@
-# Performance review — 2026-11-17
+# Performance review
+
+## 1.1.0
+
+Measure the add-on with 0, 20, 200 and 256 warnings, first on stable geometry and then with
+terrain rebuilt every frame. In three Windows Release SDK mock runs (15 warmups and 100 measured
+frames per case), median stable cost in microseconds went from 1.1 to 1.0, 9.5 to 4.1, 166 to 33
+and 164 to 46 respectively. At 256 warnings with changing terrain the median fell from 1,223 to
+938 microseconds. Stable allocations at that load fell from 805 to 261. These measurements include
+mock vertex copies, receipts and pulses. They exclude GPU time and actual server traffic.
+
+The pulse shares a valid player observation until reentry or the end of that pulse. Actions recheck
+identity. Map visibility keeps current tracking eligibility and checks the planar range boundary.
+Raid draws consume changed vitals independently of roster membership. Spawn changes invalidate
+pet discovery. Planner, Journal and warning windows still process wake-ups and deadlines when hidden.
 
 ## Preview 6 song and camp additions — 2026-11-19
 

@@ -5,7 +5,6 @@
 #include <cmath>
 #include <limits>
 #include <numbers>
-#include <set>
 #include <span>
 
 namespace bastion::telegraphs {
@@ -466,7 +465,8 @@ bool Adapter::submit_decal(const HailstoneWorldFrame& frame, const RenderMarker&
 #endif
 
 void Adapter::draw(const HailstoneWorldFrame& host_frame, std::uint32_t now) {
-    const auto frame = session_.ready() ? session_.prepare_frame(now) : RenderFrame{};
+    session_.prepare_frame(now, render_frame_);
+    const auto& frame = render_frame_;
     PendingFrame pending{host_frame.frame, frame.frame, host_frame.epoch, {}};
     Queries queries(*host_, host_frame);
     GeometryBudget budget;
@@ -522,7 +522,10 @@ void Adapter::draw(const HailstoneWorldFrame& host_frame, std::uint32_t now) {
     // Resolve each live anchor once in this acquired frame. A previous pose
     // cannot authorize an old footprint when the actor leaves or moves.
     queries.limit_marker(queries.remaining(), nullptr, nullptr);
-    std::set<std::uint64_t> active, active_clocks;
+    active_.clear();
+    active_clocks_.clear();
+    active_.reserve(frame.markers.size());
+    required.reserve(frame.markers.size());
     for (const auto& marker : frame.markers) {
         const bool warning = (marker.packet.flags & RequiredDisplay) != 0;
         if (!warning && !preferences_.get("enabled")) continue;
@@ -534,10 +537,13 @@ void Adapter::draw(const HailstoneWorldFrame& host_frame, std::uint32_t now) {
             }
             poses.emplace(marker.tag.incarnation, placement);
         }
-        active.insert(marker.tag.incarnation);
-        if ((marker.packet.flags & Countdown) && !reached(now, marker.local_impact)) active_clocks.insert(marker.tag.incarnation);
+        active_.push_back(marker.tag.incarnation);
+        if ((marker.packet.flags & Countdown) && !reached(now, marker.local_impact)) active_clocks_.push_back(marker.tag.incarnation);
         (warning ? required : optional).push_back(&marker);
     }
+    pending.batches.reserve(std::min(required.size(), batch_limit));
+    std::sort(active_.begin(), active_.end());
+    std::sort(active_clocks_.begin(), active_clocks_.end());
     const auto regional_revision = [&](const std::array<float, 4>& bounds) -> std::optional<std::uint32_t> {
 #ifdef BASTION_SDK_SURFACE_CACHE_REVISION
         if (!(host_frame.capabilities & HAILSTONE_WORLD_SURFACE_CACHE_REVISION) ||
@@ -567,7 +573,8 @@ void Adapter::draw(const HailstoneWorldFrame& host_frame, std::uint32_t now) {
     };
     std::size_t cached_vertices = 0;
     std::erase_if(footprints_, [&](const auto& entry) {
-        if (!active.contains(entry.first) || !terrain_current(entry.second.terrain, entry.first)) return true;
+        if (!std::binary_search(active_.begin(), active_.end(), entry.first) ||
+            !terrain_current(entry.second.terrain, entry.first)) return true;
         cached_vertices += entry.second.vertices.size();
         return false;
     });
@@ -575,13 +582,14 @@ void Adapter::draw(const HailstoneWorldFrame& host_frame, std::uint32_t now) {
     MemoBudget countdown_memo_budget{8192, 2048};
     const auto prune_memos = [&](auto& memos, const auto& active_keys, MemoBudget& memo_budget) {
         std::erase_if(memos, [&](const auto& entry) {
-            if (!active_keys.contains(entry.first) || !terrain_current(entry.second.stamp, entry.first)) return true;
+            if (!std::binary_search(active_keys.begin(), active_keys.end(), entry.first) ||
+                !terrain_current(entry.second.stamp, entry.first)) return true;
             memo_budget.used += entry.second.size();
             return false;
         });
     };
-    prune_memos(terrain_builds_, active, footprint_memo_budget);
-    prune_memos(countdown_terrain_, active_clocks, countdown_memo_budget);
+    prune_memos(terrain_builds_, active_, footprint_memo_budget);
+    prune_memos(countdown_terrain_, active_clocks_, countdown_memo_budget);
 
     std::size_t batches = 0;
 #ifdef BASTION_SDK_DECALS
@@ -617,7 +625,7 @@ void Adapter::draw(const HailstoneWorldFrame& host_frame, std::uint32_t now) {
         ++batches;
         budget.vertices_used += footprint.vertices.size();
         if (marker.packet.flags & RequiredDisplay) {
-            pending.batches.emplace(tag, Accepted{footprint.receipt, marker.tag.incarnation,
+            pending.batches.emplace_back(tag, Accepted{footprint.receipt, marker.tag.incarnation,
                 static_cast<std::uint32_t>(footprint.vertices.size()), false, false});
         }
         if ((marker.packet.flags & Countdown) && !reached(now, marker.local_impact)) countdowns.push_back(&marker);
@@ -783,8 +791,13 @@ void Adapter::world_result(const HailstoneWorldReceipt* receipt) {
         return;
     }
     if (receipt->status == HAILSTONE_WORLD_BATCH_FINISHED && receipt->tag) {
-        const auto batch = frame->batches.find(receipt->tag);
-        if (batch == frame->batches.end()) return;
+        if (frame->batches.empty()) return;
+        // Accepted submissions are in monotonically issued tag order, with
+        // gaps. Unsigned offsets keep that order even across a wrap.
+        const auto first = frame->batches.front().first;
+        const auto batch = std::lower_bound(frame->batches.begin(), frame->batches.end(), receipt->tag - first,
+            [first](const auto& entry, std::uint64_t offset) { return entry.first - first < offset; });
+        if (batch == frame->batches.end() || batch->first != receipt->tag) return;
         auto& accepted = batch->second;
         if (accepted.received) return;
         accepted.received = true;

@@ -3,6 +3,7 @@
 #include "citadel_test_host.h"
 
 #include <chrono>
+#include <fstream>
 #include <iostream>
 
 struct HailstoneArgs { std::vector<std::string> values; };
@@ -65,6 +66,7 @@ struct Rig : citadel_test::Host {
         std::error_code ignore;
         std::filesystem::remove(dir / "tradeskill-pending-scopeA.json", ignore);
         std::filesystem::remove(dir / "tradeskill-pending-scopeA.json.tmp", ignore);
+        std::filesystem::remove(dir / "tradeskill-pending-scopeB.json", ignore);
         std::filesystem::remove(dir, ignore);
     }
 
@@ -89,6 +91,44 @@ struct Rig : citadel_test::Host {
         check(adapter.packet(kOpcode, response.data(), response.size()), "tradeskill response was not consumed");
     }
 };
+
+void mismatched_acknowledgements() {
+    for (std::string_view mode : {"empty", "id", "scope", "no_scope", "stale", "archive", "quantity",
+                                  "recipe", "replaced", "denied", "outage", "conflict", "correct"}) {
+        Rig rig;
+        check(rig.adapter.open(), "could not open planner");
+        rig.receive(200, {{"scope", "scopeA"}, {"plans", Json::array()}});
+        rig.now += 275;
+        check(rig.call({"create", "2199", "12", "item-10"}), "create rejected");
+        const auto pending = rig.request();
+        const auto file = rig.dir / "tradeskill-pending-scopeA.json";
+        const auto other = rig.dir / "tradeskill-pending-scopeB.json";
+        std::ofstream(other) << "other draft";
+        Json record{{"revision", 1}, {"archived", false},
+            {"plan", {{"id", pending["id"]}, {"quantity", 12}, {"recipeId", 2199}}}};
+        if (mode == "empty") record = Json::object();
+        if (mode == "id") record["plan"]["id"] = "other";
+        if (mode == "stale") record["revision"] = 0;
+        if (mode == "archive") record["archived"] = true;
+        if (mode == "quantity") record["plan"]["quantity"] = 1;
+        if (mode == "recipe") record["plan"]["recipeId"] = 1;
+        if (mode == "replaced") std::ofstream(file) << R"({"action":"create","id":"replacement"})";
+        Json response{{"scope", mode == "scope" ? "scopeB" : "scopeA"}, {"record", record}};
+        if (mode == "no_scope") response.erase("scope");
+        rig.receive(mode == "denied" ? 403 : mode == "outage" ? 503 : mode == "conflict" ? 409 : 200, response);
+        check(std::filesystem::exists(other), "acknowledgement cleared another account's draft");
+        check(std::filesystem::exists(file) == (mode != "correct"), "wrong retry cleanup after create");
+        if (mode == "outage" || mode == "denied" || mode == "scope") {
+            check(!rig.call({"retry"}), "disconnected retry sent without an owner check");
+            rig.now += 275;
+            check(rig.call({"refresh"}) && rig.request()["action"] == "list", "could not reconnect");
+            rig.receive(200, {{"scope", "scopeA"}, {"plans", Json::array()}});
+            rig.now += 275;
+            rig.adapter.pulse();
+            check(rig.request() == pending, "reconnect did not replay the original save");
+        }
+    }
+}
 
 void saved_edits() {
     Rig rig;
@@ -140,12 +180,27 @@ void saved_edits() {
     rig.receive(200, {{"scope", "scopeA"}, {"record", completed_plan}});
     rig.now += 275;
     check(rig.call({"update", id, "1", "step", "recipe:2199", "1"}), "restored pin could not edit progress");
+    const auto edit = rig.request();
+    rig.receive(200, {{"scope", "scopeA"}, {"record", completed_plan}});
+    check(std::filesystem::exists(file), "stale successful revision discarded an edit");
+    rig.now += 275;
+    check(rig.call({"retry"}) && rig.request() == edit, "retry lost the submitted edit");
+    auto updated = completed_plan;
+    updated["revision"] = 2;
+    rig.receive(200, {{"scope", "scopeA"}, {"record", updated}});
+    check(std::filesystem::exists(file), "newer revision with missing checklist change cleared an edit");
+    rig.now += 275;
+    check(rig.call({"retry"}) && rig.request() == edit, "retry lost the unconfirmed checklist change");
+    updated["plan"] = edit["plan"];
+    rig.receive(200, {{"scope", "scopeA"}, {"record", updated}});
+    check(!std::filesystem::exists(file), "matching newer revision failed to clear the edit");
 }
 } // namespace
 
 int main() {
     try {
         fragments();
+        mismatched_acknowledgements();
         saved_edits();
         std::cout << citadel_test::checks << " tradeskill checks passed\n";
         return 0;

@@ -32,7 +32,15 @@ private:
     void refresh_settings();
     void observe_map_settings();
     bool set_preference(std::string_view key, std::int64_t value);
-    float tracking_range() const;
+    struct MapObservation {
+        HailstonePlayer player{};
+        HailstoneSpawn me{};
+        bool raid = false;
+    };
+    bool observe_map(MapObservation&) const;
+    bool can_track() const;
+    bool tracks(const HailstonePlayer&, float distance) const;
+    bool map_allowed(const HailstoneSpawn*, std::uint32_t purpose, MapObservation&, bool painting) const;
     void retire_map_raid() const;
     bool map_raid_member(const HailstoneSpawn&, const HailstonePlayer&, const HailstoneSpawn&) const;
     struct MapRaid {

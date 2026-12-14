@@ -42,6 +42,9 @@ public:
     void receive(const void* bytes, std::size_t size);
     void world_frame(const HailstoneWorldFrame* frame);
     void world_result(const HailstoneWorldReceipt* receipt);
+    // A required warning can begin before the first world-frame result.
+    // Keep the deadline check awake for *all* active markers.
+    bool may_warn() const { return selected_ && in_zone_ && session_.active_count() != 0; }
 private:
     struct Accepted {
         MarkerReceipt marker;
@@ -52,7 +55,7 @@ private:
     struct PendingFrame {
         std::uint64_t host_frame = 0, session_frame = 0;
         std::uint32_t epoch = 0;
-        std::map<std::uint64_t, Accepted> batches;
+        std::vector<std::pair<std::uint64_t, Accepted>> batches;
     };
     struct Footprint {
         std::vector<HailstoneWorldVertex> vertices;
@@ -103,6 +106,10 @@ private:
     std::map<std::uint64_t, TerrainBuildMemo> terrain_builds_;
     std::map<std::uint64_t, TerrainBuildMemo> countdown_terrain_;
     std::vector<HailstoneWorldVertex> pulse_vertices_;
+    // Main-thread draw scratch, bounded by kMaximumActive. Pending proofs
+    // own their tags so the following draw can reuse this storage.
+    RenderFrame render_frame_;
+    std::vector<std::uint64_t> active_, active_clocks_;
     std::array<std::size_t, 2> fresh_actor_order_{};
     std::size_t reused_footprints_ = 0, deferred_warning_footprints_ = 0;
     std::map<std::uint64_t, FallbackWarning> fallbacks_;

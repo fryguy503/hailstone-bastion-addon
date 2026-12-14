@@ -84,12 +84,20 @@ local function layout(p,s)
  end)
   toggle(p,s,"edit","Drag or resize overlay")
 end
-local function rules(p,s,scale)
- C.section("Class rules","Never overrides Always and Show all")
+local function rules(p,s,scale,inline)
+ if inline then C.note("Never overrides Always and Show all.","muted")
+ else C.section("Class rules","Never overrides Always and Show all")end
   toggle(p,s,"filter_groups","Apply class and HP rules to group cards")
   C.note("By default group cards show the complete roster, as Citadel does. HP filters use strictly below the threshold.","muted")
  fields("##rb-threshold",function()slider(p,s,"threshold","HP threshold %",0,100)end)
- M.rule=C.tabs("rb-rule",{"Always show","Never show","HP filter"},M.rule,true)
+ local choices={"Always show","Never show","HP filter"}
+ if inline then
+  ui.SetNextItemWidth(-1)
+  if ui.BeginCombo("##rb-class-rule",choices[M.rule])then
+   for index,label in ipairs(choices)do if ui.Selectable(label,M.rule==index)then M.rule=index end end
+   ui.EndCombo()
+  end
+ else M.rule=C.tabs("rb-rule",choices,M.rule,true)end
  local keys={"always","never","filter"};local key=keys[M.rule];local mask=s[key]or 0
  if ui.BeginTable("##rb-class-grid",4,ui.TableFlags.SizingStretchProp)then
   for id,name in ipairs(classes)do
@@ -177,7 +185,7 @@ local function delegation(p,state,s,scale)
 end
 local function management(p,state,s,scale)
  C.section("Raid management","Mouse shortcuts and controller-friendly actions")
- toggle(p,s,"manage","Enable raid management")
+ toggle(p.live or p,state.settings,"manage","Enable raid management")
  C.note("Shift: promote group leader, or place an ungrouped member in the first empty group. Alt: ungroup. Ctrl: select a member, then choose a destination group.","muted")
  C.note("Native moves follow raid lock and leader permissions. Bastion command requests also support delegated managers (#raidmanager); the server authorizes them. Changes take effect when the roster returns.","muted")
  ui.Spacing();delegation(p,state,s,scale)
@@ -207,6 +215,64 @@ local function management(p,state,s,scale)
 end
 local legacyPages={"Overview","Layout","Class rules","Manage"}
 local profilePages={"Overview","Layout","Class rules","Manage","Presets & visibility"}
+
+-- Inline raid controls share the manager's Component and tab selectors.
+function M.drawDesign(p,state,scale,profile,revision,element,tab,managed)
+ C=Citadel.manager
+ local s=p.draft or state.settings or {}
+ if element=="mana" or element=="endurance" then
+  if tab=="Visibility" then
+   toggle(p,s,element,element=="mana" and "Show observed raid mana" or "Show observed raid endurance")
+  end
+  return
+ end
+ if M.prioritySource~=s.priority then M.priority=s.priority;M.prioritySource=s.priority end
+ if tab=="Layout" then
+  C.section("Raid layout")
+  toggle(p,s,"group_sort","Group raid members by subgroup")
+  toggle(p,s,"show_pets","Show raid pets")
+  if s.show_pets==1 then toggle(p,s,"combine_pets","Place pets under their owner") end
+  C.note("Use Arrange to move or attach the live raid frame.","muted")
+  if ui.CollapsingHeader("Raid grid and pet dimensions##rb-design") then
+   fields("##rb-design-grid",function()
+    if not (managed and managed["extra.geometry"]) then
+     slider(p,s,"bar_width","Member width",0,500);slider(p,s,"bar_height","Member height",0,80)
+     slider(p,s,"rows","Rows per column",1,72);slider(p,s,"columns","Maximum columns",1,72)
+    end
+    slider(p,s,"pet_width","Pet width",0,500);slider(p,s,"pet_height","Pet height",0,50)
+   end)
+  end
+  if profile and ui.CollapsingHeader("Raid layout profiles##rb-design") then
+   M.profiles.drawDesign(p,profile,revision,scale,M.invalidate,tab)
+  end
+ elseif tab=="Appearance" then
+  C.section("Raid cards")
+  fields("##rb-design-appearance",function()slider(p,s,"background","Card background %",0,100)end)
+ elseif tab=="Text slots" then
+  if not (managed and managed.nameColor) then toggle(p,s,"class_colors","Class-colored raid names") end
+ elseif tab=="Visibility" then
+  C.section("Raid visibility")
+  toggle(p,s,"enabled","Show raid bars")
+  if M.groupHiding then toggle(p,s,"hide_group","Hide group frames while raid frames are active") end
+  toggle(p,s,"clickable","Click raid cards to target")
+  -- The manager's click-through combines with this legacy preference at render time.
+  if s.clickthrough==1 then toggle(p,s,"clickthrough","Legacy click-through") end
+  toggle(p,s,"show_all","Show all raid members")
+  toggle(p,s,"show_self","Include yourself in group cards")
+  if not (managed and managed["extra.geometry"]) then toggle(p,s,"show_empty","Show empty group slots") end
+  if ui.CollapsingHeader("Class and health filters##rb-design") then rules(p,s,scale,true) end
+  if profile and ui.CollapsingHeader("Raid visibility rules##rb-design") then
+   M.profiles.drawDesign(p,profile,revision,scale,M.invalidate,tab)
+  end
+  if ui.CollapsingHeader("Roster management##rb-design") then management(p,state,s,scale) end
+ end
+ if tab~="Text slots" then
+  local saving=p.staged and "Apply draft saves raid preferences and layout together. Management actions are immediate."
+   or "Raid preferences save as you edit them."
+  C.note(M.message~="" and M.message or saving,M.message~="" and "warn" or "muted")
+ end
+end
+
 function M.draw(p,state,scale,framed,profile,revision)
  C=framed and Citadel.manager or Citadel
  scale=scale or C.scale();local s=state.settings or {}

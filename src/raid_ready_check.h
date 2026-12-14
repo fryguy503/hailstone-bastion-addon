@@ -45,7 +45,8 @@ private:
     std::optional<Context> context_;
     std::optional<Snapshot> snapshot_;
     std::optional<DisplayState> display_;
-    std::int64_t display_revision_ = 0;
+    std::int64_t display_revision_ = 0, members_revision_ = 0, session_revision_ = 0;
+    Status own_answer_ = Status::NoResponse;
     uint64_t now_ = 0, received_at_ = 0;
     uint64_t next_observation_ = 0, next_hello_ = 0, next_action_ = 0;
 };

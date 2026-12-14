@@ -30,9 +30,9 @@ local function services()
   local extension=type(api)=="table"and api.extensions or nil
   local map=type(api)=="table"and api.map or nil
   if type(extension)=="table"and type(map)=="table"then
-    local add,release,isRegistered,policy=extension.RegisterSection,extension.Remove,extension.IsRegistered,map.Policy
-    if type(add)=="function"and type(release)=="function"and type(isRegistered)=="function"and type(policy)=="function"then
-      return add,release,isRegistered,policy
+    local release,isRegistered,policy=extension.Remove,extension.IsRegistered,map.Policy
+    if type(release)=="function"and type(isRegistered)=="function"and type(policy)=="function"then
+      return extension,release,isRegistered,policy
     end
   end
 end
@@ -77,8 +77,8 @@ function M.sync(plugin,active)
     if handle then clear()end
     return
   end
-  local add,release,isRegistered=services()
-  if not add then
+  local extension,release,isRegistered=services()
+  if not extension then
     if handle then clear()end
     return
   end
@@ -86,7 +86,12 @@ function M.sync(plugin,active)
     local okay,live=pcall(isRegistered,handle)
     if okay and live==true then return end
   end
-  clear();remove=release
+  -- Looking up a source-bound RegisterSection allocates an owner wrapper.
+  -- Resolve it only when installing or repairing a registration.
+  clear()
+  local add=extension.RegisterSection
+  if type(add)~="function"then return end
+  remove=release
   local okay,registered=pcall(add,window,section,"after","bastion.map.filters",callback(generation),{priority=0})
   if okay and registered then handle=registered else clear()end
 end

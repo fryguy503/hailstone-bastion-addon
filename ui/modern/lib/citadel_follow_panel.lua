@@ -1,4 +1,5 @@
 local C=dofile("lib/citadel_style.lua")
+local slider=dofile("lib/preference_slider.lua")()
 local message=""
 local function invoke(p,...)
  local result=p.citadel_follow(...)
@@ -21,8 +22,8 @@ return function(p,state,scale,framed)
   ui.Dummy(0,7*scale)
   C.field("Distance",string.format("%.1f units",state.distance or 15),"gold")
   ui.SetNextItemWidth(-1)
-  local distance,changed=ui.SliderFloat("##follow-distance",state.distance or 15,1,50)
-  if changed then invoke(p,"set","distance",distance) end
+  local distance,changed=slider(ui.SliderFloat,"##follow-distance",state.distance or 15,1,50,state.settings_revision)
+  if changed then invoke(p,"set","distance",distance,state.settings_revision) end
   C.note("Adjust the distance between you and the selected player (1-50).","muted")
   ui.Dummy(0,14*scale)
   C.section("MOUNT RESPONSE")

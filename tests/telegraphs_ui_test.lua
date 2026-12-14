@@ -6,11 +6,12 @@ for _,pack in ipairs({"modern","gamepad"})do
   local windows,clicks,changes,calls={},{},{},{}
   local visibleWindows,labels={},{}
   local fallback={entries={}}
-  local stateReads=0
+  local stateReads,alertReads=0,0
   local s={active=true,ready=true,markers=2,local_count=0,settings={enabled=1,opacity=100,unified_colors=1,contrast_edges=1,edge_width=32,
     hostile=0x9cf06b63,friendly=0x944fa9f5,neutral=0x9ce6bd67,safe=0x944ed6aa}}
   local p={telegraphs=function(op,...)
     if op=="fallback"then
+      alertReads=alertReads+1
       check((...)=="visible","HUD did not request only active warnings")
       return fallback
     end
@@ -34,6 +35,17 @@ for _,pack in ipairs({"modern","gamepad"})do
   changes["Use unified encounter palette"]=false;frame();check(calls[#calls][1]=="set"and calls[#calls][2]=="unified_colors"and calls[#calls][3]==0,"unified palette control failed")
   changes["Fine outlines, clear glyphs and impact clock"]=false;frame();check(calls[#calls][2]=="contrast_edges"and calls[#calls][3]==0,"contrast control failed")
   changes["Edge width"]=48;frame();check(calls[#calls][2]=="edge_width"and calls[#calls][3]==48,"edge width control failed")
+  local dragging,baseline=true,#calls
+  s.settings_revision="one"
+  ui.IsItemActive=function()return dragging end
+  ui.IsItemDeactivatedAfterEdit=function()return not dragging end
+  for n=30,80 do changes["##telegraph-opacity"]=n;frame()end
+  check(#calls==baseline,"dragging opacity repeatedly saved the file")
+  dragging=false;frame();frame()
+  check(#calls==baseline+1 and calls[#calls][3]==80 and calls[#calls][4]=="one","opacity did not save exactly once")
+  dragging=true;changes["Edge width"]=47;frame()
+  dragging=false;s.settings_revision="two";frame()
+  check(#calls==baseline+1,"old gesture escaped into a new profile")
   clicks["High contrast palette"]=true;frame();check(calls[#calls][1]=="preset"and calls[#calls][2]=="contrast","palette preset failed")
   clicks["Renderer status##telegraph-page"]=true;frame()
   clicks["Refresh server markers"]=true;frame();check(calls[#calls][2]=="hello","manual snapshot request failed")
@@ -56,6 +68,10 @@ for _,pack in ipairs({"modern","gamepad"})do
   end
   local focusCount,actionCount=h.focused,#calls
   check(drawAlerts()==""and next(visibleWindows)==nil,"Empty fallback opened an alert window")
+  check(alertReads==1,"Legacy provider lost warning probes")
+  p.ui_visibility=function()return (1<<12) | (fallback and #fallback.entries>0 and 1<<14 or 0)end
+  for _=1,1000 do drawAlerts()end
+  check(alertReads==1,"Inactive warnings kept crossing the plugin bridge")
   fallback.entries={
     {id=1,shape=9,mechanic=4,disposition=0,remaining_ms=3170,reason="missing-anchor"},
     {id=2,shape=7,mechanic=2,disposition=4,remaining_ms=1100,distance=24,direction="left",reason="terrain"},

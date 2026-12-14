@@ -5,10 +5,12 @@ local statusFrame,statusPanel,stateFrame,plugin,state,useLegacy
 local flags=0
 local profile,profileRevision
 local deltaRows={}
+local changedRows={}
 local deltaState
 local function releaseState()
  state,stateFrame,deltaState=nil,nil,nil
  if #deltaRows>0 then deltaRows={} end
+ if #changedRows>0 then changedRows={} end
 end
 local function indexRows(rows)
  for _,row in ipairs(rows) do
@@ -17,7 +19,7 @@ local function indexRows(rows)
  end
 end
 local function applyVitals(current)
- if not state or #current.vitals%2~=0 then return false end
+ if not state or type(current.vitals)~="table" or #current.vitals%2~=0 then return false end
  if deltaState~=state then
   indexRows(state.rows or {})
   deltaState=state
@@ -25,14 +27,20 @@ local function applyVitals(current)
  for i=1,#current.vitals,2 do
   if not deltaRows[current.vitals[i]] or math.type(current.vitals[i+1])~="integer" then return false end
  end
+ local count=0
  for i=1,#current.vitals,2 do
   local row=deltaRows[current.vitals[i]]
+  count=count+1
+  changedRows[count]=row
   local packed=current.vitals[i+1]
   local hp,mana,endurance=packed&127,(packed>>7)&127,(packed>>14)&127
   row.health_known,row.health=hp<=100 and 1 or 0,hp<=100 and hp or 0
   row.mana_known,row.mana=mana<=100 and 1 or 0,mana<=100 and mana or 0
   row.endurance_known,row.endurance=endurance<=100 and 1 or 0,endurance<=100 and endurance or 0
  end
+ -- Keep the base revision: the editor may consume another delta before the next HUD paint.
+ for i=count+1,#changedRows do changedRows[i]=nil end
+ state.changedRows,state.changedFrom=changedRows,state.display_revision
  state.display_revision=current.display_revision
  return true
 end

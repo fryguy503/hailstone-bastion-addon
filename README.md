@@ -130,19 +130,23 @@ the Raid window sends no command. The server checks actual raid leadership and r
 in chat; client leadership flags are not treated as proof of permission.
 
 On Modern, `/raidbars`, the Bastion menu, and **Raid frame settings** in a raid member's right-click menu
-open **Unit Frame Manager → Bastion Raid Bars → Add-on Settings**.
-Edit the raid overlay, pets, class rules, presets, visibility rules, and roster management there. Use the
-manager's **Design** and **Arrange** views for bar appearance, position, and attachments. Enable **Use manager
+open **Unit Frame Manager → Bastion Raid Bars → Design** on clients with native add-on frames.
+Adjust pets, classes, presets and visibility in the inspector. **Apply draft** saves these with the layout.
+**Discard draft** restores the saved choices. Raid management commands still act immediately.
+Use **Arrange** for position and attachments. Drag a card to move an unlocked frame or use Alt-right-click
+for the HUD menu. Return to the manager to recover a hidden or click-through frame. Enable **Use manager
 geometry** to use the manager's frame size and subgroup columns with the selected Bastion layout.
 **Use manager resource visibility** applies the manager's mana and endurance visibility in place of the chosen
 Bastion layout. **Never** and **Below full** take effect in either mode. An attached raid frame can match its
 anchor's width and wraps subgroups when that width is narrow.
 
-Use **Presets & visibility** to preview a layout or assign layouts to the 1–12, 13–30, 31–48, and 49–72
+Use **Raid layout profiles** to assign layouts to the 1–12, 13–30, 31–48, and 49–72
 member ranges. The full roster count selects the range. The first matching visibility rule controls whether
-each member is shown, dimmed, or hidden. The **Overview** switch **Hide group frames while raid frames are
+each member is shown, dimmed, or hidden. The **Visibility** switch **Hide group frames while raid frames are
 active** is per-character and off by default. The Group HUD returns when the live raid frames stop drawing.
-Gamepad and older clients without the manager open Raid Bar Settings directly.
+Gamepad and clients without a manager open Raid Bar Settings directly. Older Modern managers use **Add-on
+Settings** and the legacy overlay controls. Their **Presets & visibility** page has its own draft.
+Temporary management ends on zoning. Holding Shift, Alt or Ctrl for management never also targets a member.
 
 Open **Bastion → Tools → Raids & adventures → Raid Ready Check** to start or end a check as raid leader.
 Members can change their response until the check closes. The response window works with Raid Bars

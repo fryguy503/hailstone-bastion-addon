@@ -1,4 +1,5 @@
 local C=dofile("lib/citadel_style.lua")
+local slider=dofile("lib/preference_slider.lua")()
 local shapes={"circle","donut","cone","rectangle","line","cross","stack","spread","moveaway","gaze","target","all","palette"}
 local labels={"Circle","Donut","Cone","Rectangle","Line","Cross","Stack","Spread","Move away","Gaze","Target","All shapes","Palette"}
 local descriptions={
@@ -99,6 +100,8 @@ local function gallery(p,state,scale,height)
  end)
 end
 local function appearance(p,state,scale,height)
+ local revision=state.settings_revision
+ local previewKey,previewColor
  C.split("telegraph-appearance",300*scale,height,function()
   C.section("VISIBILITY")
   local enabled,changed=ui.Checkbox("Show optional telegraphs",state.settings.enabled==1)
@@ -107,29 +110,30 @@ local function appearance(p,state,scale,height)
   if uc then p.telegraphs("set","unified_colors",unified and 1 or 0)end
   local edges,ec=ui.Checkbox("Fine outlines, clear glyphs and impact clock",state.settings.contrast_edges==1)
   if ec then p.telegraphs("set","contrast_edges",edges and 1 or 0)end
-  local edge,ew=ui.SliderInt("Edge width",state.settings.edge_width or 32,10,100)
-  if ew then p.telegraphs("set","edge_width",edge)end
+  local edge,ew=slider(ui.SliderInt,"Edge width",state.settings.edge_width or 32,10,100,revision)
+  if ew then p.telegraphs("set","edge_width",edge,revision)end
   if C.button("Bastion palette",0,true)then p.telegraphs("preset","bastion")end
   ui.SameLine();if C.button("High contrast palette")then p.telegraphs("preset","contrast")end
   ui.Dummy(0,6*scale)
   C.field("Opacity",tostring(state.settings.opacity or 100).."%","gold")
   ui.SetNextItemWidth(-1)
-  local opacity,changedOpacity=ui.SliderInt("##telegraph-opacity",state.settings.opacity or 100,0,100)
-  if changedOpacity then p.telegraphs("set","opacity",opacity)end
+  local opacity,changedOpacity=slider(ui.SliderInt,"##telegraph-opacity",state.settings.opacity or 100,0,100,revision)
+  if changedOpacity then p.telegraphs("set","opacity",opacity,revision)end
   C.note("Required encounter markers retain a readable minimum opacity.","muted")
   ui.Dummy(0,13*scale);C.section("EDIT PALETTE")
   paletteRole=choice("##telegraph-palette-role",paletteLabels,paletteRole)
   local key=roles[paletteRole];local color=state.settings[key]or 0
   local r,g,b=rgb(color)
-  ui.SetNextItemWidth(-1);local nr,rc=ui.SliderInt("Red##telegraph",math.floor(r*255+0.5),0,255)
-  ui.SetNextItemWidth(-1);local ng,gc=ui.SliderInt("Green##telegraph",math.floor(g*255+0.5),0,255)
-  ui.SetNextItemWidth(-1);local nb,bc=ui.SliderInt("Blue##telegraph",math.floor(b*255+0.5),0,255)
-  if rc or gc or bc then p.telegraphs("set",key,math.floor(color/16777216)*16777216+nr*65536+ng*256+nb)end
+  ui.SetNextItemWidth(-1);local nr,rc=slider(ui.SliderInt,"Red##telegraph-"..key,math.floor(r*255+0.5),0,255,revision)
+  ui.SetNextItemWidth(-1);local ng,gc=slider(ui.SliderInt,"Green##telegraph-"..key,math.floor(g*255+0.5),0,255,revision)
+  ui.SetNextItemWidth(-1);local nb,bc=slider(ui.SliderInt,"Blue##telegraph-"..key,math.floor(b*255+0.5),0,255,revision)
+  previewKey,previewColor=key,math.floor(color/16777216)*16777216+nr*65536+ng*256+nb
+  if rc or gc or bc then p.telegraphs("set",key,previewColor,revision)end
  end,function()
   C.section("ENCOUNTER COLORS")
   local captions={"Hostile areas and incoming danger","Friendly effects and assistance","Neutral encounter indicators","Safe areas and protective effects"}
   for i=1,4 do
-   local key=roles[i];local r,g,b=rgb(state.settings[key]or 0)
+   local key=roles[i];local r,g,b=rgb(key==previewKey and previewColor or state.settings[key]or 0)
    C.gauge(roleLabels[i],1,captions[i],{r,g,b,1},30*scale)
    ui.Dummy(0,8*scale)
   end

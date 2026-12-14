@@ -1,6 +1,6 @@
 # Public Hailstone SDK snapshot
 
-Bastion 1.0.0 uses the MIT-licensed ABI 4 headers from Bastion Hailstone
+Bastion 1.1.0 retains the MIT-licensed ABI 4 headers from Bastion Hailstone
 `79ca298c5b021e99d24d72a9ad8d511ed2daade8` (0.7.6-bastion.1).
 The LF-normalized SHA-256 digests of the updated headers are
 

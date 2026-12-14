@@ -100,11 +100,22 @@ for _,pack in ipairs({"modern","gamepad"})do
   flags=13;hub.InvalidateVisibility()
   active,shown=tool.FrameVisibility(tool.FramePlugin(),"factions")
   check(active and shown and pluginReads==1 and flagReads==2,"same-frame launcher did not refresh visibility")
+  check(hub.FrameMayShow(live,"expedition_journal") and tool.FrameMayShow(live,"telegraphs"),
+    "pre-hint provider disabled legacy visibility probes")
+  flags=13 | (1<<12);hub.InvalidateVisibility()
+  check(not hub.FrameMayShow(live,"expedition_journal") and not tool.FrameMayShow(live,"telegraphs")
+    and flagReads==3,"quiet tools did not share wake hints")
+  flags=flags | (1<<13);tool.InvalidateVisibility()
+  check(hub.FrameMayShow(live,"expedition_journal") and not tool.FrameMayShow(live,"telegraphs"),
+    "same-frame Journal open did not refresh wake hints")
+  flags=(1<<12) | (1<<14);frame=frame+1
+  check(tool.FrameMayShow(tool.FramePlugin(),"telegraphs") and not hub.FrameMayShow(hub.FramePlugin(),"expedition_journal"),
+    "active markers did not wake warnings independently")
   current=nil;frame=frame+1
-  check(hub.FramePlugin()==nil and tool.FramePlugin()==nil and pluginReads==2,"next frame retained an unloaded provider")
+  check(hub.FramePlugin()==nil and tool.FramePlugin()==nil and pluginReads==3,"next frame retained an unloaded provider")
   current={citadel=function()return{active=true,shown=true}end};frame=frame+1
   active,shown=hub.FrameVisibility(hub.FramePlugin(),"citadel")
-  check(active and shown and pluginReads==3,"a reloaded legacy provider did not fall back to its visibility method")
+  check(active and shown and pluginReads==4,"a reloaded legacy provider did not fall back to its visibility method")
 end
 local function contents(pack)
   local file=assert(io.open(root.."/ui/"..pack.."/lib/bastion_host.lua","rb"))

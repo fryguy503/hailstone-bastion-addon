@@ -3,6 +3,10 @@ local R=dofile("lib/citadel_received.lua")
 local C=R.C
 BASTION_UI=BASTION_UI or {}
 local revision,selected,review,dragSource
+local function retire()
+  BASTION_UI.pet_inventory=false
+  revision,selected,review,dragSource=nil,nil,nil,nil
+end
 -- The authored equipment layout follows the body, rather than wire slot order.
 local grid={{1,2,3,5,6},{7,8,9,17,12},{11,13,14,15,16},{0,20,18,19,0}}
 local art={[1]="Ear",[2]="Head",[3]="Face",[5]="Neck",[6]="Shoulders",[7]="Arms",[8]="AboutBody",[9]="Wrist",[17]="Chest",[12]="Hands",[11]="Range",[13]="Primary",[14]="Secondary",[15]="Ring",[16]="Ring",[20]="Waist",[18]="Legs",[19]="Feet"}
@@ -40,18 +44,13 @@ local function slot(row,w,h,s,p)
 end
 ui.window("Bastion Pet Inventory",function()
   local p=Host.FramePlugin()
-  local active,shown=Host.FrameVisibility(p,"pet_inventory")
-  if not active then
-    BASTION_UI.pet_inventory=false;revision=nil;selected=nil;review=nil;dragSource=nil
-    return
-  end
-  if not shown and not BASTION_UI.pet_inventory then return end
-  local s=p.pet_inventory("state");if not s then return end
+  local active,shown,legacy=Host.FrameVisibility(p,"pet_inventory")
+  local localOnly=legacy and legacy.shown==nil
+  if not active or (not shown and not (localOnly and BASTION_UI.pet_inventory)) then return retire() end
+  local s=p.pet_inventory("state");if not s or s.shown==false then return retire() end
   if revision~=s.revision then revision=s.revision;review=nil;dragSource=nil end
-  if not s.shown and not BASTION_UI.pet_inventory then return end
   local visible,open=R.begin("Bastion Pet Inventory",1050,720);BASTION_UI.pet_inventory=open
-  if not open then p.pet_inventory("close");review=nil end
-  if visible then
+  if visible and open then
     C.header("Pet Equipment",s.pet_name~=""and s.pet_name or"No pet",s.pending and"Updating"or
       (not s.fresh and"Awaiting status"or not s.managed_pet and"Unavailable"or
        s.casting and"Casting"or s.locked and"Removal cooldown"or"Ready"))
@@ -123,5 +122,5 @@ ui.window("Bastion Pet Inventory",function()
       if C.button("Refresh pet equipment",0,true,s.available and not s.pending)then p.pet_inventory("refresh");review=nil end
     end
   end
-  if R.finish()then p.pet_inventory("close");BASTION_UI.pet_inventory=false;review=nil end
+  if R.finish() or not open then retire();p.pet_inventory("close")end
 end)

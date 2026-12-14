@@ -6,7 +6,12 @@ local tones={ready="good",not_ready="danger",no_response="warn",legacy="muted"}
 local colors={ready={.51,.89,.72},not_ready={1,.58,.56},no_response={.94,.76,.45},legacy={.73,.78,.84}}
 local requestTimeout=5
 local seen,automatic,message,pending=nil,nil,nil,nil
-local snapshot,indexSource,indexed
+local snapshot,indexSource,indexed,sessionRevision
+
+local function clearSession()
+ seen,automatic,message,pending=nil,nil,nil,nil
+ snapshot,indexSource,indexed,sessionRevision=nil,nil,nil,nil
+end
 
 local function inRaid(state)
  return state and state.available==1 and state.in_raid==1
@@ -18,10 +23,23 @@ end
 
 function M.read(p)
  local read=p and p.readycheck
- if type(read)~="function" then snapshot,indexSource,indexed=nil,nil,nil;return end
+ if type(read)~="function" then clearSession();return end
  local mode=BASTION_UI.raid_ready_check and "manual" or "visible"
- local current=read("state",mode,snapshot and snapshot.display_revision or 0)
- if current~=false then snapshot=current end
+ local current=read("state",mode,snapshot and snapshot.display_revision or 0,snapshot and snapshot.members_revision or 0)
+ if current~=false then
+  if current and sessionRevision~=current.session_revision then
+   clearSession()
+   sessionRevision=current.session_revision
+  end
+  if current and current.members==nil and current.members_revision then
+   if snapshot and current.members_revision==snapshot.members_revision and snapshot.members then
+    current.members=snapshot.members
+   else
+    current=read("state",mode,0,0)
+   end
+  end
+  snapshot=current
+ end
  if not snapshot then indexSource,indexed=nil,nil end
  return snapshot
 end
@@ -55,7 +73,12 @@ end
 
 function M.results(state)
  if not hasResults(state) then indexSource,indexed=nil,nil;return end
- if state.display_revision and state==indexSource then return indexed end
+ if state.display_revision and indexSource and (state==indexSource or
+    (state.members_revision and state.members_revision==indexSource.members_revision and state.members==indexSource.members)) then
+  indexed.phase=state.phase
+  indexSource=state
+  return indexed
+ end
  local result={phase=state.phase,totals=newCounts(),groups={},members={}}
  for _,member in ipairs(state.members or {}) do
   local name=member.name:lower()

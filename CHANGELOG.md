@@ -2,6 +2,20 @@
 
 ## Unreleased
 
+## 1.1.0
+
+- Move, snap, lock, scale and fade raid bars with Modern's native HUD controls on supported clients.
+  Choose **Arrange** for anchors or **Design** for a live-style sample from 6 to 72 members.
+- Apply or discard layout and raid preference edits together. Grow groups in four directions,
+  put your group first or keep healer targets in stable positions.
+- Keep health, Ready Check responses and pets readable in compact groups. A drag cancels targeting.
+  Explicit targeting and pet cycling verify the current actor. Temporary management preserves your settings.
+- Restore Party when raid cards stop taking its place. Ready Check prompts work with the grid hidden.
+- Keep pending Tradeskill Plans across reconnects and unrelated replies. Closing Factions and Pet
+  Inventory from a command or controller also stops their background UI reads.
+- Reduce repeated work in raid updates, maps, hidden windows and dense encounter warnings.
+  Group preference edits into fewer saves and recover interrupted preference writes.
+
 ## 1.0.0
 
 - Move from Preview 29 to stable release numbering. Existing installations can update in place.

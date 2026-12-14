@@ -1,4 +1,5 @@
 #include "follow_addon.h"
+#include "preference_files.h"
 #include "citadel_services.h"
 
 #include <array>
@@ -93,6 +94,7 @@ std::optional<Settings> Settings::parse(std::string_view text) {
         if (seen & bit) return {};
         seen |= bit;
     }
+    if (seen != 15) return {};
     return result;
 }
 
@@ -109,6 +111,7 @@ HailstoneFollowProfile profile(const Settings& settings) {
 }
 
 void Addon::set_host(const PluginHostApi* host) {
+    ++settings_revision_;
     if (HAILSTONE_HOST_HAS(host_, remove_ui_function)) host_->remove_ui_function(host_->host, "citadel_follow");
     host_ = host; selected_ = false; directory_cache_.reset();directory_.clear(); settings_ = {}; error_.clear();
 }
@@ -132,36 +135,41 @@ void Addon::refresh_settings() {
         directory_.clear(); settings_ = {}; error_ = "Writable character settings are unavailable."; return;
     }
     if (directory == directory_) return;
-    directory_ = directory; settings_ = {}; error_.clear();
-    std::error_code ec;
-    const auto file = directory_ / "follow.cfg";
-    if (!std::filesystem::exists(file, ec) && !ec) return;
-    const auto size = std::filesystem::file_size(file, ec);
-    if (ec || size > 4096) { error_ = "Follow settings could not be read."; return; }
-    std::ifstream input(file, std::ios::binary); std::string plain(static_cast<std::size_t>(size), '\0');
-    if (!input.read(plain.data(), static_cast<std::streamsize>(plain.size()))) { error_ = "Follow settings could not be read."; return; }
-    if (auto parsed = Settings::parse(plain)) settings_ = *parsed; else error_ = "Invalid follow settings; defaults are active.";
+    directory_ = directory; settings_ = {}; error_.clear(); ++settings_revision_;
+    for (const auto name : {"follow.cfg", "follow.cfg.previous"}) {
+        std::error_code ec;
+        const auto file = settings_directory(directory_) / name;
+        if (!std::filesystem::exists(file, ec) && !ec) continue;
+        const auto size = std::filesystem::file_size(file, ec);
+        if (!ec && size <= 4096) {
+            std::ifstream input(file, std::ios::binary);
+            std::string plain(static_cast<std::size_t>(size), '\0');
+            if (input.read(plain.data(), static_cast<std::streamsize>(plain.size()))) {
+                if (auto parsed = Settings::parse(plain)) {
+                    settings_ = *parsed;
+                    error_.clear();
+                    return;
+                }
+            }
+        }
+        error_ = "Follow settings could not be read. Defaults are active.";
+    }
 }
 bool Addon::save(const Settings& replacement) {
     if (!ready() || directory_.empty()) { error_ = "Connect to the selected server and writable character settings first."; return false; }
     static std::uint64_t sequence = 0;
     const auto suffix = std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()) + "." + std::to_string(++sequence);
-    const auto temporary = directory_ / ("follow.pending." + suffix), target = directory_ / "follow.cfg", backup = directory_ / ("follow.previous." + suffix);
-    std::error_code ec; std::filesystem::create_directories(directory_, ec);
+    const auto directory = settings_directory(directory_);
+    const auto temporary = directory / ("follow.pending." + suffix);
+    std::error_code ec; std::filesystem::create_directories(directory, ec);
     if (ec) { error_ = "Follow settings directory is not writable."; return false; }
     std::ofstream output(temporary, std::ios::binary | std::ios::trunc);
     const auto plain = replacement.serialize(); output.write(plain.data(), static_cast<std::streamsize>(plain.size())); output.flush(); output.close();
     if (!output) { std::filesystem::remove(temporary, ec); error_ = "Follow settings could not be saved."; return false; }
-    const bool previous = std::filesystem::exists(target, ec);
-    if (!ec && previous) std::filesystem::rename(target, backup, ec);
-    if (!ec) std::filesystem::rename(temporary, target, ec);
-    if (ec) {
-        std::error_code ignored;
-        if (previous && std::filesystem::exists(backup, ignored)) std::filesystem::rename(backup, target, ignored);
-        std::filesystem::remove(temporary, ignored); error_ = "Follow settings could not be replaced; previous settings are preserved."; return false;
+    if (!replace_settings(temporary, directory / "follow.cfg")) {
+        error_ = "Follow settings could not be replaced. Previous settings are preserved."; return false;
     }
-    if (previous) std::filesystem::remove(backup, ec);
-    settings_ = replacement; error_.clear(); return true;
+    settings_ = replacement; ++settings_revision_; error_.clear(); return true;
 }
 bool Addon::change(std::string_view key, double value) {
     auto invalid = [&] { error_ = "Follow setting is unknown or outside its allowed range."; return false; };
@@ -251,7 +259,13 @@ int Addon::ui(const HailstoneArgs* args, HailstoneOut* out) {
     if (operation == "set") {
         HailstoneValue v{}; const bool found = h.arg(h.host, args, 2, &v) != 0;
         const double n = v.kind == HAILSTONE_INT || v.kind == HAILSTONE_BOOL ? static_cast<double>(v.i) : v.f;
-        okay = found && (v.kind == HAILSTONE_INT || v.kind == HAILSTONE_BOOL || v.kind == HAILSTONE_FLOAT) && change(argument(h, args, 1), n);
+        const auto expected = argument(h,args,3);
+        if (!expected.empty() && expected != std::to_string(settings_revision_)) {
+            error_ = "Follow settings changed during editing. Try again.";
+            okay = false;
+        } else {
+            okay = found && (v.kind == HAILSTONE_INT || v.kind == HAILSTONE_BOOL || v.kind == HAILSTONE_FLOAT) && change(argument(h, args, 1), n);
+        }
     } else if (operation == "start" || operation == "stop" || operation == "toggle") okay = control(operation.c_str());
     else if (operation != "state") okay = false;
     h.out_begin_table(h.host, out);
@@ -259,6 +273,7 @@ int Addon::ui(const HailstoneArgs* args, HailstoneOut* out) {
     field(h, out, "enabled", settings_.enabled ? 1.0 : 0.0); field(h, out, "cancel_on_move", settings_.cancel_on_move ? 1.0 : 0.0);
     field(h, out, "instant_mount", settings_.instant_mount ? 1.0 : 0.0);
     field(h, out, "distance", static_cast<double>(settings_.distance_hundredths) / 100); field(h, out, "error", error_);
+    field(h, out, "settings_revision", std::to_string(settings_revision_));
     HailstonePlayer player{}; player.size = sizeof(player);
     HailstoneSpawn target{}; target.size = sizeof(target);
     HailstoneSpawn self{}; self.size = sizeof(self);

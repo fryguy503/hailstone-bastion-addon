@@ -114,25 +114,53 @@ void CitadelHub::report(std::string_view text) {
 }
 std::uint32_t CitadelHub::timestamp_style() const { return 0; }
 bool CitadelHub::right_click_sell() const { return selected_ && in_game_ && settings_.get("right_click_sell") != 0; }
-float CitadelHub::tracking_range() const {
-    if (!selected_ || !in_game_ || !HAILSTONE_HOST_HAS(host_,get_player) || !HAILSTONE_HOST_HAS(host_,get_spawn)) return 0;
-    HailstonePlayer player{}; player.size = sizeof(player);
-    HailstoneSpawn actor{}; actor.size = sizeof(actor);
-    if (!host_->get_player(host_->host,&player) || !player.in_zone || !host_->get_spawn(host_->host,player.spawn_id,&actor)) return 0;
-    if (actor.is_gm) return 1000000;
-    // Citadel's map permissions use the actual tracking class, received skill
-    // and its memorized tracking techniques. No class or skill is spoofed.
-    if ((player.class_id != 4 && player.class_id != 6 && player.class_id != 8) || !HAILSTONE_HOST_HAS(host_,skill)) return 0;
-    const auto skill = host_->skill(host_->host,53);
-    if (skill <= 0 || skill >= 253) return 0;
-    int technique = 10;
-    constexpr int amounts[] = {50,100,150,200,250,300,350,450,500,750,1000};
-    if (HAILSTONE_HOST_HAS(host_,get_memorized_spell)) for (std::uint32_t index=0;index<16;++index) {
-        const auto spell = host_->get_memorized_spell(host_->host,index);
-        if (spell>=7864 && spell<=7874) technique += amounts[spell-7864];
+bool CitadelHub::observe_map(MapObservation& observation) const {
+    if (!selected_ || !in_game_ || !HAILSTONE_HOST_HAS(host_,get_player) || !HAILSTONE_HOST_HAS(host_,get_spawn)) return false;
+    const auto generation=map_raid_generation_;
+    auto& player=observation.player;
+    auto& me=observation.me;
+    player.size=sizeof(player);
+    me.size=sizeof(me);
+    if (!host_->get_player(host_->host,&player) || generation!=map_raid_generation_ ||
+        player.size<offsetof(HailstonePlayer,in_zone)+sizeof(player.in_zone) || !player.in_zone || !player.spawn_id ||
+        !host_->get_spawn(host_->host,player.spawn_id,&me) || generation!=map_raid_generation_ ||
+        me.size<offsetof(HailstoneSpawn,incarnation)+sizeof(me.incarnation) || me.id!=player.spawn_id || !me.incarnation) {
+        retire_map_raid();
+        return false;
     }
-    // Citadel's configured map range is one fifth of its tracking range.
-    return std::floor(static_cast<float>(200 + skill*20 + technique) * .2f);
+    return true;
+}
+
+bool CitadelHub::can_track() const {
+    MapObservation observation;
+    return observe_map(observation) && (observation.me.is_gm || tracks(observation.player,0));
+}
+
+bool CitadelHub::tracks(const HailstonePlayer& player,float distance) const {
+    if (!std::isfinite(distance) || (player.class_id!=4 && player.class_id!=6 && player.class_id!=8) ||
+        !HAILSTONE_HOST_HAS(host_,skill)) return false;
+    const auto generation=map_raid_generation_;
+    const auto revision=map_revision_;
+    const auto skill=host_->skill(host_->host,53);
+    if (generation!=map_raid_generation_ || revision!=map_revision_ || skill<=0 || skill>=253) return false;
+    // All technique bonuses are additive. Inside the base range (or for a PC
+    // eligibility query) no spell can change the result. There is no SDK gem
+    // revision, so inspect live gems whenever a bonus could change admission.
+    int range=200+skill*20+10;
+    const auto within=[distance](int tracking){return distance<=static_cast<float>(tracking/5);};
+    if (within(range)) return true;
+    if (!HAILSTONE_HOST_HAS(host_,get_memorized_spell)) return false;
+    constexpr int amounts[] = {50,100,150,200,250,300,350,450,500,750,1000};
+    for (std::uint32_t index=0;index<16;++index) {
+        if (!within(range+(16-static_cast<int>(index))*1000)) break;
+        const auto spell=host_->get_memorized_spell(host_->host,index);
+        if (generation!=map_raid_generation_ || revision!=map_revision_) return false;
+        if (spell>=7864 && spell<=7874) {
+            range+=amounts[spell-7864];
+            if (within(range)) return true;
+        }
+    }
+    return false;
 }
 int CitadelHub::map_policy(HailstoneMapPolicy* out) const {
     constexpr auto legacy_size=offsetof(HailstoneMapPolicy,npc_find_mode);
@@ -151,55 +179,45 @@ int CitadelHub::map_policy(HailstoneMapPolicy* out) const {
     std::memcpy(out,&policy,policy.size);
     return 1;
 }
-int CitadelHub::map_visible(const HailstoneSpawn* actor,std::uint32_t purpose) const {
-    if (!selected_) return -1;
-    if (!in_game_ || !actor || actor->size<offsetof(HailstoneSpawn,incarnation)+sizeof(actor->incarnation) ||
-        !actor->incarnation || !HAILSTONE_HOST_HAS(host_,get_player) || !HAILSTONE_HOST_HAS(host_,get_spawn)) return 0;
-    HailstonePlayer player{}; player.size=sizeof(player);
-    HailstoneSpawn me{}; me.size=sizeof(me);
-    if (!host_->get_player(host_->host,&player) || !player.in_zone || !host_->get_spawn(host_->host,player.spawn_id,&me)) {
-        retire_map_raid(); return 0;
-    }
-    // Hailstone checks the server's Find list before calling this hook for an NPC.
-    if (purpose==HAILSTONE_MAP_FIND && (actor->is_npc || actor->is_corpse)) return !actor->is_corpse;
-    if (actor->id==player.spawn_id) return 1;
+bool CitadelHub::map_allowed(const HailstoneSpawn* actor,std::uint32_t purpose,
+                             MapObservation& observation,bool painting) const {
+    if (!actor || actor->size<offsetof(HailstoneSpawn,incarnation)+sizeof(actor->incarnation) ||
+        !actor->incarnation || !observe_map(observation)) return false;
+    const auto& player=observation.player;
+    const auto& me=observation.me;
     const bool pc=!actor->is_npc && !actor->is_corpse;
-    if (pc && actor->in_group) {
-        // This is a presentation choice, never a restriction on group Find/navigation.
-        return purpose==HAILSTONE_MAP_MARKER ? (settings_.get("map_group") ? 1 : 0) : 1;
-    }
-    if (purpose==HAILSTONE_MAP_FIND && pc && me.is_gm) return 1;
-    if (pc && settings_.get("map_raid")) {
+    // Hailstone checks the server's Find list before calling this hook for an NPC.
+    if (purpose==HAILSTONE_MAP_FIND && !pc) return !actor->is_corpse;
+    const bool self=actor->id==player.spawn_id;
+    const bool group=pc && actor->in_group;
+    if (!self && group && purpose==HAILSTONE_MAP_MARKER && !settings_.get("map_group")) return false;
+    if (purpose==HAILSTONE_MAP_FIND && pc && me.is_gm) return true;
+    if (pc && (painting || (!self && !group)) && settings_.get("map_raid")) {
         const auto generation=map_raid_generation_;
-        const bool raid=map_raid_member(*actor,player,me);
-        if (!selected_ || !in_game_ || generation!=map_raid_generation_) return 0;
-        if (raid) return 1;
+        const auto revision=map_revision_;
+        observation.raid=map_raid_member(*actor,player,me);
+        if (!selected_ || !in_game_ || generation!=map_raid_generation_ || revision!=map_revision_) return false;
     }
-    // Explicit category switches also apply to GMs. GM status bypasses range/eligibility only after the
-    // selected category is enabled; corpses are classified before their former NPC/merchant class.
+    if (self || group || observation.raid) return true;
+    // Explicit category switches also apply to GMs. A corpse is classified
+    // before its former NPC or merchant class.
     const auto category=actor->is_corpse ? "map_corpses" : pc ? "map_players" :
         merchant(actor->class_id) ? "map_merchants" : "map_mobs";
-    if (!settings_.get(category)) return 0;
-    if (me.is_gm) return 1;
-    const auto range=tracking_range();
-    if (range<=0) return 0;
-    if (pc) return 1;
-    const auto distance=std::hypot(actor->x-me.x,actor->y-me.y);
-    if (!std::isfinite(distance) || distance>range) return 0;
-    return 1;
+    if (!settings_.get(category)) return false;
+    if (me.is_gm) return true;
+    return tracks(player,pc ? 0.0f : std::hypot(actor->x-me.x,actor->y-me.y));
+}
+int CitadelHub::map_visible(const HailstoneSpawn* actor,std::uint32_t purpose) const {
+    if (!selected_) return -1;
+    MapObservation observation;
+    return map_allowed(actor,purpose,observation,false) ? 1 : 0;
 }
 int CitadelHub::map_spawn(const HailstoneSpawn* actor,HailstoneMapSpawn* out) {
     constexpr auto legacy_size=offsetof(HailstoneMapSpawn,label)+sizeof(HailstoneMapSpawn::label);
-    if (!selected_ || !in_game_ || !actor || !out || actor->size < offsetof(HailstoneSpawn,incarnation) + sizeof(actor->incarnation) ||
-        out->size < legacy_size || !actor->incarnation || !HAILSTONE_HOST_HAS(host_,get_player)) return 0;
-    HailstonePlayer player{}; player.size = sizeof(player);
-    if (!host_->get_player(host_->host,&player) || !player.in_zone) { retire_map_raid(); return 0; }
-    if (map_visible(actor,HAILSTONE_MAP_MARKER)!=1) return 0;
-    HailstoneSpawn me{}; me.size=sizeof(me);
-    if (!HAILSTONE_HOST_HAS(host_,get_spawn) || !host_->get_spawn(host_->host,player.spawn_id,&me)) return 0;
-    const auto generation=map_raid_generation_;
-    const bool raid=!actor->is_npc && !actor->is_corpse && settings_.get("map_raid") && map_raid_member(*actor,player,me);
-    if (!selected_ || !in_game_ || generation!=map_raid_generation_) return 0;
+    MapObservation observation;
+    if (!out || out->size<legacy_size || !map_allowed(actor,HAILSTONE_MAP_MARKER,observation,true)) return 0;
+    const auto& me=observation.me;
+    const bool raid=observation.raid;
     out->layer = 0;
 #ifdef HAILSTONE_MAP_SPAWN_HOVER_LABEL
     if (out->size >= offsetof(HailstoneMapSpawn,flags)+sizeof(out->flags))
@@ -244,7 +262,7 @@ bool CitadelHub::command(std::string_view arguments) {
     if ((action=="rightclicksell" || action=="maps") && extra.empty()) {
         const auto name = action=="maps" ? "map_"+key : "right_click_sell";
         const auto on = action=="maps" ? value : key;
-        if (action=="maps" && key!="raid" && key!="group" && tracking_range()<=0) { report("These map filters require a GM or a tracking class with a trained tracking skill."); return true; }
+        if (action=="maps" && key!="raid" && key!="group" && !can_track()) { report("These map filters require a GM or a tracking class with a trained tracking skill."); return true; }
         const bool toggle=action=="rightclicksell" && (on.empty() || on=="toggle");
         if ((on=="on" || on=="off" || toggle) && set_preference(name,toggle ? !settings_.get(name) : on=="on"?1:0)) report("Citadel preference saved.");
         else report("Usage: /citadel maps group|raid|mobs|merchants|players|corpses on|off; /rightclicksell on|off");
@@ -273,14 +291,14 @@ int CitadelHub::ui(const HailstoneArgs* args,HailstoneOut* out) {
         const auto key=services::argument(host_,args,1,24); HailstoneValue value{};
         if (key && host_->arg(host_->host,args,2,&value) && value.kind==HAILSTONE_INT) {
             if (key->starts_with("map_") && (!selected_ || !in_game_)) message_="Map filters are unavailable outside the current Bastion zone.";
-            else if (key->starts_with("map_") && *key!="map_raid" && *key!="map_group" && tracking_range()<=0) message_="This map filter requires tracking or GM status.";
+            else if (key->starts_with("map_") && *key!="map_raid" && *key!="map_group" && !can_track()) message_="This map filter requires tracking or GM status.";
             else set_preference(*key,value.i);
         }
     } else if (*op!="state") return 0;
     result.begin(); result.boolean("active",selected_&&in_game_); result.boolean("shown",shown_);
     result.identity("open_revision",open_revision_); result.string("panel",panel_); result.string("message",message_);
     result.identity("map_revision",map_revision_);
-    result.string("error",settings_.error()); result.boolean("can_track",tracking_range()>0);
+    result.string("error",settings_.error()); result.boolean("can_track",can_track());
     result.key("settings"); result.begin(); for (const auto& def:definitions) result.number(def.key,settings_.get(def.key)); result.end();
     result.end(); return 1;
 }

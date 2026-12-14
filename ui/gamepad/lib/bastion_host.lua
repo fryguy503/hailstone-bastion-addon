@@ -28,8 +28,7 @@ end
 function M.InvalidateVisibility()
   cached.flagsRead = false
 end
-function M.FrameVisibility(plugin, name)
-  if not plugin then return false, false end
+local function frameFlags(plugin)
   local share = cached.plugin == plugin
   local flags
   if share and cached.flagsRead then
@@ -39,7 +38,20 @@ function M.FrameVisibility(plugin, name)
     flags = type(read) == "function" and read()
     if share then cached.flags, cached.flagsRead = flags, true end
   end
-  if math.type(flags) == "integer" then
+  if math.type(flags) == "integer" then return flags end
+end
+-- Legacy providers have no wake bits. Keep their dedicated visible-only
+-- probes running, including checks for deadlines before a render receipt.
+local wakeBits = {expedition_journal=13, telegraphs=14}
+function M.FrameMayShow(plugin, name)
+  if not plugin then return false end
+  local flags = frameFlags(plugin)
+  return not flags or flags & (1 << 12) == 0 or flags & (1 << wakeBits[name]) ~= 0
+end
+function M.FrameVisibility(plugin, name)
+  if not plugin then return false, false end
+  local flags = frameFlags(plugin)
+  if flags then
     local bits = (flags >> visibilityBits[name]) & 3
     return (bits & 1) ~= 0, (bits & 2) ~= 0
   end

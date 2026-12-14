@@ -113,10 +113,14 @@ ui.window("Bastion",function()
   local active,shown=Host.FrameVisibility(p,"citadel")
   MapFilters.sync(p,active)
   if not active then lastOpen=nil;Commands.reset();return end
-  if not shown then return end
+  if not shown then
+    if lastOpen then Commands.clearSelection();lastOpen=nil end
+    return
+  end
   local s=p.citadel("state")
   if not s or not s.active or not s.shown then return end
   if lastOpen~=s.open_revision then
+    Commands.clearSelection()
     lastOpen=s.open_revision
     if s.panel=="commands"then page=3 elseif s.panel=="settings"then page=2 elseif s.panel=="tools"or s.panel=="general"or s.panel=="firefell"then page=1 end
     if s.panel=="raidbars"or s.panel=="citadel_follow"or s.panel=="telegraphs"or s.panel=="gear_score"then BASTION_UI[s.panel]=true end
@@ -126,7 +130,9 @@ ui.window("Bastion",function()
   if visible then
     ui.PushStyleVar(ui.StyleVar.ItemSpacing,8*C.scale(),5*C.scale())
     C.header("BASTION",nil,page==1 and (#character+#equipment+#adventures).." tools"or nil)
+    local previousPage=page
     page=C.tabs("bastion-main",{"Tools","Settings","Commands"},page)
+    if previousPage==3 and page~=3 then Commands.clearSelection()end
     if page==1 then
       if s.panel=="firefell"then firefell(p)end
       columns("bastion-tools",function()

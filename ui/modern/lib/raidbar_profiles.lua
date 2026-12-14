@@ -21,10 +21,12 @@ local baseLayout = {
   columns = 4, width = 150, height = 44, groupGap = 6, memberGap = 3,
   grouped = true, title = true, headings = true, empty = false, mana = true, endurance = false,
   percent = true, roles = true, classTags = false, sort = "roster",
+  growth = "right", mineFirst = false, stable = false,
 }
 local layoutFields = {
   "columns", "width", "height", "groupGap", "memberGap", "grouped", "title", "headings",
   "empty", "mana", "endurance", "percent", "roles", "classTags", "sort",
+  "growth", "mineFirst", "stable",
 }
 local geometryFields = {
   columns = {"Columns", 1, 12}, width = {"Member width", 80, 500}, height = {"Member height", 16, 80},
@@ -34,6 +36,7 @@ local toggleFields = {
   {"grouped", "Group members into subgroups"}, {"title", "Show raid title"}, {"headings", "Show subgroup headings"},
   {"empty", "Show empty group slots"}, {"mana", "Show observed mana"}, {"endurance", "Show observed endurance"},
   {"percent", "Show health percentage"}, {"roles", "Show role markers"}, {"classTags", "Show class abbreviations"},
+  {"mineFirst", "My subgroup first"}, {"stable", "Keep healer targets in roster order"},
 }
 local tiers = {
   {"small", "1-12 members", "small"}, {"medium", "13-30 members", "compact"},
@@ -41,6 +44,8 @@ local tiers = {
 }
 local styles, styleLabels = {"hailstone", "class", "subdued"},
   {hailstone = "Hailstone Default", class = "Class Health", subdued = "Subdued"}
+local directions, directionLabels = {"right", "left", "down", "up"},
+  {right = "Right", left = "Left", down = "Down", up = "Up"}
 local sorts, sortLabels = {"roster", "name", "health"},
   {roster = "Roster order", name = "Name", health = "Lowest health"}
 local visibilityIds = {"all", "combat", "triage", "my-group", "available", "support", "critical", "custom"}
@@ -72,6 +77,7 @@ local function layoutValue(key, value)
   local bounds = geometryFields[key]
   if bounds then return integer(value, bounds[2], bounds[3]) end
   if key == "sort" and sortLabels[value] then return value end
+  if key == "growth" and directionLabels[value] then return value end
   if type(baseLayout[key]) == "boolean" then
     if type(value) == "boolean" then return value end
     return flag(value)
@@ -394,6 +400,8 @@ local function drawLayout(draft)
     end
   end
   local sort = choose("Member order##rbprof", geometry.sort, sorts, sortLabels)
+  local growth = choose("Grow groups##rbprof", geometry.growth, directions, directionLabels)
+  if growth ~= geometry.growth then changeLayout(draft, id, "growth", growth) end
   if sort ~= geometry.sort then changeLayout(draft, id, "sort", sort) end
   for i, field in ipairs(toggleFields) do
     local value, changed = ui.Checkbox(toggleLabels[i], geometry[field[1]])
@@ -526,8 +534,7 @@ local function drawPage()
   pageDrawers[editor.page](editor.draft)
 end
 
-function M.draw(p, config, revision, _state, scale, onSave, managed)
-  C = managed and Citadel.manager or Citadel
+local function syncEditor(config, revision, scale)
   if editor.source ~= config or editor.revision ~= revision then
     editor.source, editor.revision = config, revision
     local committed = M.encode(config)
@@ -536,6 +543,63 @@ function M.draw(p, config, revision, _state, scale, onSave, managed)
     restoreDraft(committed)
   end
   editor.scale = scale
+end
+
+local function drawSave(p, revision, onSave, discardLabel, applyLabel)
+  if editor.encodedVersion ~= editor.version then
+    editor.encoded, editor.encodedVersion = M.encode(editor.draft), editor.version
+  end
+  local dirty = editor.encoded ~= editor.saved
+  if C.button(discardLabel, 0, false, dirty) then
+    restoreDraft(editor.saved)
+    editor.message, dirty = "Draft discarded.", false
+  end
+  ui.SameLine()
+  if C.button(applyLabel, 0, true, dirty and math.type(revision) == "integer" and revision > 0) then
+    local encoded = editor.encoded
+    local result = p.raidbars("presentation_set", encoded, revision)
+    if result and (result.ok == 1 or result.ok == true) then
+      editor.saved, editor.message = encoded, "Raid presentation applied."
+      if onSave then onSave(M.decode(encoded), encoded) end
+    else
+      editor.message = result and result.error or "Raid presentation could not be saved."
+    end
+  end
+  if editor.message then C.note(editor.message, "muted") end
+end
+
+function M.resetDesign()
+  editor.source, editor.revision, editor.message = nil, nil, nil
+end
+
+function M.designProfile(config, revision, scale)
+  syncEditor(config, revision, scale)
+  if editor.encodedVersion ~= editor.version then
+    editor.encoded, editor.encodedVersion = M.encode(editor.draft), editor.version
+  end
+  if editor.encoded ~= editor.saved then return editor.draft, editor.encoded end
+  return config
+end
+
+function M.drawDesign(p, config, revision, scale, onSave, tab)
+  C = Citadel.manager
+  syncEditor(config, revision, scale)
+  if tab == "Layout" then
+    drawPresets(editor.draft)
+    if ui.CollapsingHeader("Per-preset overrides##rb-profile") then
+      editor.size = choose("Raid size##rb-preview", editor.size, sizeChoices, sizeLabels)
+      drawLayout(editor.draft)
+    end
+  else
+    drawRules(editor.draft)
+  end
+  if p.staged then cachedLayouts[editor.draft] = nil
+  else drawSave(p, revision, onSave, "Discard profile##rbprof", "Apply raid profile##rbprof") end
+end
+
+function M.draw(p, config, revision, _state, scale, onSave, managed)
+  C = managed and Citadel.manager or Citadel
+  syncEditor(config, revision, scale)
   editor.page = C.tabs("raidprofiles-page", pages, editor.page, true)
   local width, height = ui.GetContentRegionAvail()
   if ui.BeginChild("##rbprofiles-body", 0, math.max(1, height - 44 * scale), false) then
@@ -551,26 +615,7 @@ function M.draw(p, config, revision, _state, scale, onSave, managed)
   end
   ui.EndChild()
 
-  if editor.encodedVersion ~= editor.version then
-    editor.encoded, editor.encodedVersion = M.encode(editor.draft), editor.version
-  end
-  local dirty = editor.encoded ~= editor.saved
-  if C.button("Discard draft##rbprof", 0, false, dirty) then
-    restoreDraft(editor.saved)
-    editor.message, dirty = "Draft discarded.", false
-  end
-  ui.SameLine()
-  if C.button("Apply draft##rbprof", 0, true, dirty and math.type(revision) == "integer" and revision > 0) then
-    local encoded = editor.encoded
-    local result = p.raidbars("presentation_set", encoded, revision)
-    if result and (result.ok == 1 or result.ok == true) then
-      editor.saved, editor.message = encoded, "Raid presentation applied."
-      if onSave then onSave(M.decode(encoded), encoded) end
-    else
-      editor.message = result and result.error or "Raid presentation could not be saved."
-    end
-  end
-  if editor.message then C.note(editor.message, "muted") end
+  drawSave(p, revision, onSave, "Discard draft##rbprof", "Apply draft##rbprof")
 end
 
 return M

@@ -7,7 +7,7 @@ local wasShown = false
 
 ui.window("Expedition Journal", function()
   local plugin = Host.FramePlugin()
-  local journal = plugin and plugin.expedition_journal
+  local journal = Host.FrameMayShow(plugin, "expedition_journal") and plugin.expedition_journal
   local state = journal and journal("window", "visible")
   if not state or not state.shown then
     if wasShown then View.reset(view) end

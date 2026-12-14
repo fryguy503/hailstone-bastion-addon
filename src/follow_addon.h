@@ -45,6 +45,7 @@ private:
     const PluginHostApi* host_ = nullptr;
     bool selected_ = false;
     Settings settings_;
+    std::uint64_t settings_revision_ = 1;
     std::filesystem::path directory_;
     CharacterDirectory directory_cache_;
     std::string error_;

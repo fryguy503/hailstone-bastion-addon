@@ -158,9 +158,22 @@ for _,pack in ipairs({"modern","gamepad"})do
   check(#campCalls==campActions,"unsupported host changed or started fast camp")
   check(table.concat(texts," "):find("Requires the matching Hailstone update",1,true),"unavailable fast camp omitted its client requirement")
   panel("commands");check(options==16 and catalogCalls==1 and #sendCalls==0,"command catalog not paginated/passive")
+  local function checkSearchCache()
+    local lower,count=string.lower,0
+    string.lower=function(value)count=count+1;return lower(value)end
+    for _=1,250 do frame()end
+    string.lower=lower
+    check(count==0 and catalogCalls==1,"unchanged command list normalized text again")
+  end
+  checkSearchCache()
   check(table.concat(texts," "):find("205 server",1,true),"complete server catalog count missing")
   changes["Search commands and help"]="cmd205";frame();check(options==0,"staff command exposed by default")
   changes["Include staff commands"]=true;frame();check(options==1,"staff toggle omitted registered command")
+  checkSearchCache()
+  pick="##command:cmd205";frame();clicks["Prepare command"]=true;frame()
+  changes["Include staff commands"]=false;frame()
+  changes["Include staff commands"]=true;clicks["Send command"]=true;frame()
+  check(#sendCalls==0,"changing access retained a prepared staff command")
   changes["Search commands and help"]="cmd001";pick="##command:cmd001";frame()
   check(table.concat(texts," "):find("Full command help 1 with MiXeD argument details.",1,true),"complete command help missing")
   changes["Command arguments"]='MiXeD "Value Case"';frame();check(#sendCalls==0,"editing arguments executed command")

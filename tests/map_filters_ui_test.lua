@@ -35,12 +35,16 @@ for _,pack in ipairs({"modern","gamepad"})do
  local h=Host.new(root,pack,check,plugin)
  local original=hs
  local registry,owned={},{}
- local registrations,removals=0,0
+  local registrations,removals,registrarLookups=0,0,0
  local failRegistration,throwRegistration=false,false
  local throwLiveness,throwRemoval,throwPolicy=false,false,false
  local extensionAvailable,mapAvailable,permission=true,true,true
  local rendered,disabled,changes,afterRow={},{},{},nil
- local service={}
+  local service={}
+  local extensions=setmetatable({},{__index=function(_,key)
+   if key=="RegisterSection"then registrarLookups=registrarLookups+1 end
+   return service[key]
+  end})
  service.RegisterSection=function(window,section,placement,id,callback,options)
   registrations=registrations+1
   check(window=="MapViewWnd"and section=="controls"and placement=="after"and id=="bastion.map.filters",
@@ -85,7 +89,7 @@ for _,pack in ipairs({"modern","gamepad"})do
    check(name=="bastion","Map filters resolved another addon")
    original.UI.plugins.Get(name)
    return current
-  end},extensions=extensionAvailable and service or nil,map=mapAvailable and{Policy=function()
+  end},extensions=extensionAvailable and extensions or nil,map=mapAvailable and{Policy=function()
    policyReads=policyReads+1
    if throwPolicy then error("Map policy is no longer readable")end
    return clone(policy)
@@ -138,7 +142,9 @@ for _,pack in ipairs({"modern","gamepad"})do
  sync();local handle,entry=registration()
  check(count()==1 and registrations==1 and reads==0 and policyReads==0 and #calls==0,
   "Passive sync performed native state/actions or depended on a visible hub")
- for _=1,3 do sync();service.ListSections()end
+  for _=1,1000 do sync()end
+  service.ListSections()
+  check(registrarLookups==1,"Idle hub kept allocating a source-bound registrar")
  check(registrations==1 and #calls==0,"Fresh API method/proxy wrappers churned handles or ran actions on metadata paint")
  draw();layout(false)
  check(h.texts["Bastion filters"]and h.texts["Trained Tracking required."]and #calls==0 and reads==1,

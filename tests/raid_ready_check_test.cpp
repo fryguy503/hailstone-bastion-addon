@@ -125,7 +125,8 @@ struct Rig : citadel_test::Host {
         addon.game_state(GAMESTATE_INGAME);
     }
 
-    HailstoneOut call(std::initializer_list<const char*> args, std::optional<std::int64_t> revision = {})
+    HailstoneOut call(std::initializer_list<const char*> args, std::optional<std::int64_t> revision = {},
+                      std::optional<std::int64_t> members_revision = {})
     {
         HailstoneArgs input;
         for (auto value : args) {
@@ -138,6 +139,12 @@ struct Rig : citadel_test::Host {
             HailstoneValue param{};
             param.kind = HAILSTONE_INT;
             param.i = *revision;
+            input.values.push_back(param);
+        }
+        if (members_revision) {
+            HailstoneValue param{};
+            param.kind = HAILSTONE_INT;
+            param.i = *members_revision;
             input.values.push_back(param);
         }
         HailstoneOut result;
@@ -286,7 +293,11 @@ void conditional_visibility()
     check(unchanged.root_boolean == false && unchanged.root_tables == 0 && unchanged.members.empty() &&
           manual(started).root_boolean == false, "a subsecond read serialized roster rows");
     rig.now += 350;
-    const auto one_second = visible(started);
+    const auto members = active.numbers.at("members_revision");
+    const auto one_second = rig.call({"state", "visible"}, started, members);
+    check(members > 0 && one_second.members.empty() && one_second.numbers.at("members_revision") == members &&
+          one_second.strings.at("self_status") == "no_response" && visible(started).members.size() == 1,
+          "countdown resent unchanged members or a legacy consumer missed the full roster");
     const auto tick = one_second.numbers.at("display_revision");
     check(tick > started && one_second.numbers.at("remaining_seconds") == 1 &&
           one_second.numbers.at("can_respond") == 1, "the display token hid a countdown tick");
@@ -294,7 +305,9 @@ void conditional_visibility()
     rig.packet(snapshot(rc::Phase::Active, rc::kInRaid | rc::kCanRespond | rc::kLeader, {
         {"Fixture", 1, rc::Status::Ready, rc::Capability::ReadyCheck},
     }, 950));
-    const auto response = visible(tick);
+    const auto response = rig.call({"state", "visible"}, tick, members);
+    check(response.members.size() == 1 && response.numbers.at("members_revision") != members,
+          "a changed vote reused the old roster");
     const auto accepted = response.numbers.at("display_revision");
     check(accepted > tick && response.numbers.at("remaining_seconds") == 1 && response.numbers.at("can_start") == 1 &&
           response.strings.at("self_status") == "ready", "same-second vote and permission change kept a stale report");
@@ -308,6 +321,14 @@ void conditional_visibility()
     check(retired.root_tables == 0 && !retired.root_boolean.has_value() &&
           manual(elapsed_revision).numbers.at("display_revision") > elapsed_revision,
           "zoning reused the previous raid presentation revision");
+    rig.addon.game_state(GAMESTATE_INGAME);
+    rig.packet(snapshot(rc::Phase::Active, rc::kInRaid | rc::kCanRespond, {
+        {"Fixture", 1, rc::Status::NoResponse, rc::Capability::ReadyCheck},
+    }, 1500));
+    const auto resumed = rig.call({"state", "manual"}, started, members);
+    check(resumed.members.size() == 1 && resumed.numbers.at("members_revision") != members &&
+          resumed.numbers.at("session_revision") != active.numbers.at("session_revision"),
+          "reusing a check ID across sessions revived cached votes or dismissed prompts");
 }
 }  // namespace
 

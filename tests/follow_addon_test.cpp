@@ -38,7 +38,7 @@ struct Host {
             *out = {}; out->size = sizeof(*out); out->spawn_id = 1; out->in_zone = self.in_zone ? 1 : 0; return 1;
         };
         api.character_config_dir = [](void* context, char* out, std::size_t capacity) {
-            const auto text = static_cast<Host*>(context)->scratch.path.string();
+            const auto text = static_cast<Host*>(context)->scratch.path.u8string();
             if (capacity <= text.size()) return -1;
             std::memcpy(out, text.c_str(), text.size() + 1); return static_cast<int>(text.size());
         };
@@ -63,9 +63,10 @@ struct Host {
         };
         api.out_end = [](void*, HailstoneOut*) {};
     }
-    HailstoneOut call(const char* operation, const char* key = nullptr, double number = 0) {
+    HailstoneOut call(const char* operation, const char* key = nullptr, double number = 0, const char* revision = nullptr) {
         HailstoneArgs args; HailstoneValue value{}; value.kind = HAILSTONE_STRING; value.s = operation; args.values.push_back(value);
         if (key) { value.s = key; args.values.push_back(value); value.kind = HAILSTONE_FLOAT; value.f = number; args.values.push_back(value); }
+        if (revision) { value.kind = HAILSTONE_STRING; value.s = revision; args.values.push_back(value); }
         HailstoneOut out; check(function && function(user, &args, &out) == 1, "actual SDK UI callback"); return out;
     }
 };
@@ -87,6 +88,7 @@ int main() {
         check(follow::parse_distance("1.01") == 101 && follow::parse_distance("50") == 5000, "valid decimal distance");
         auto malformed = defaults.serialize() + "enabled=1\n";
         check(!follow::Settings::parse(malformed), "duplicate settings rejected atomically");
+        check(!follow::Settings::parse("BASTION_FOLLOW1\nenabled=1\n"), "incomplete follow settings accepted");
         check(!follow::Settings::parse(defaults.serialize() + "command=/follow\n"), "no imported commands");
         check(!follow::Settings::parse(std::string(4097, 'x')), "bounded config");
         check(!follow::Settings::parse(defaults.serialize() + std::string(1, '\0')), "NUL rejected");
@@ -113,6 +115,17 @@ int main() {
         addon.command("/follow citadel on");
         follow::Addon reload; reload.set_host(&host.api); reload.peer(true); reload.game_state(GAMESTATE_INGAME);
         check(reload.settings().enabled && reload.settings().distance_hundredths == 2325 && !reload.settings().instant_mount, "per character persisted reload");
+        const auto file=host.scratch.path / "follow.cfg";
+        std::filesystem::rename(file,host.scratch.path / "follow.cfg.previous");
+        reload.begin_zone();reload.game_state(GAMESTATE_INGAME);
+        check(reload.settings().enabled && reload.settings().distance_hundredths==2325,"lost interrupted follow save");
+        std::ofstream(file)<<"BASTION_FOLLOW1\nenabled=0\n";
+        reload.begin_zone();reload.game_state(GAMESTATE_INGAME);
+        check(reload.settings().enabled,"truncated primary hid complete backup");
+        const auto old_revision=host.call("state").strings.at("settings_revision");
+        addon.begin_zone();addon.game_state(GAMESTATE_INGAME);
+        check(host.call("set","distance",45,old_revision.c_str()).numbers["ok"]==0 &&
+              addon.settings().distance_hundredths==2325,"stale follow edit crossed character scope");
         p.size = sizeof(p) - 1; check(!reload.follow_profile(&p), "short profile buffers refused");
         m.size = sizeof(m) - 1; check(!reload.mount_profile(&m), "short mount buffers refused");
         check(!reload.follow_profile(nullptr) && !reload.mount_profile(nullptr), "null profile buffers refused");

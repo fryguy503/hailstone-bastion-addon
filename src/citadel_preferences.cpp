@@ -1,4 +1,5 @@
 #include "citadel_preferences.h"
+#include "preference_files.h"
 #include "citadel_services.h"
 #include <algorithm>
 #include <array>
@@ -60,16 +61,31 @@ void Preferences::refresh(const PluginHostApi* host) {
     directory_ = current; reload();
 }
 bool Preferences::reload() {
+    ++revision_;
     values_ = defaults(); error_.clear();
     if (directory_.empty()) return true;
-    std::ifstream input(directory_ / filename_, std::ios::binary);
-    if (!input) { input.clear(); input.open(directory_ / (filename_ + ".previous"), std::ios::binary); }
-    if (!input) return true;
+    const auto directory = settings_directory(directory_);
+    if (load_file(directory / filename_)) return true;
+    if (load_file(directory / (filename_ + ".previous"))) {
+        error_ = "Recovered the previous settings after an incomplete save.";
+        return true;
+    }
+    return error_.empty();
+}
+bool Preferences::load_file(const std::filesystem::path& path) {
+    std::ifstream input(path, std::ios::binary);
+    if (!input) return false;
     std::array<char, 16385> bytes{};
     input.read(bytes.data(), static_cast<std::streamsize>(bytes.size()));
     const auto count = static_cast<std::size_t>(input.gcount());
     if (input.bad() || count > 16384) { error_ = "Settings could not be read; defaults are active."; return false; }
     std::string_view text(bytes.data(), count);
+    // Older releases and hand-edited files can contain only selected keys.
+    if (text.empty() || (text.starts_with("# Bastion settings") && !text.ends_with("# complete\n") &&
+                         !text.ends_with("# complete\r\n"))) {
+        error_ = "Settings are incomplete. Defaults are active.";
+        return false;
+    }
     auto replacement = defaults();
     unsigned lines = 0; bool malformed = false;
     while (!text.empty()) {
@@ -97,35 +113,35 @@ std::int64_t Preferences::get(std::string_view key) const {
 }
 bool Preferences::save(const std::map<std::string, std::int64_t>& values) {
     if (directory_.empty()) { error_ = "Enter a character before saving these settings."; return false; }
-    std::error_code ec; std::filesystem::create_directories(directory_, ec);
+    const auto directory = settings_directory(directory_);
+    std::error_code ec; std::filesystem::create_directories(directory, ec);
     if (ec) { error_ = "The settings directory is unavailable."; return false; }
-    const auto temporary = directory_ / (filename_ + ".pending." + std::to_string(services::token()));
-    const auto target = directory_ / filename_, backup = directory_ / (filename_ + ".previous");
+    const auto temporary = directory / (filename_ + ".pending." + std::to_string(services::token()));
     std::ofstream file(temporary, std::ios::binary | std::ios::trunc);
+    file << "# Bastion settings\n";
     for (const auto& [key, value] : values) file << key << '=' << value << '\n';
+    file << "# complete\n";
     file.flush(); file.close();
     if (!file) { std::filesystem::remove(temporary, ec); error_ = "Settings could not be saved."; return false; }
-    const auto existing = std::filesystem::exists(target, ec);
-    if (ec) { std::filesystem::remove(temporary, ec); error_ = "Previous settings are unavailable."; return false; }
-    if (existing) {
-        std::filesystem::remove(backup, ec);
-        if (!ec) std::filesystem::rename(target, backup, ec);
-        if (ec) { std::filesystem::remove(temporary, ec); error_ = "Previous settings could not be preserved."; return false; }
-    }
-    std::filesystem::rename(temporary, target, ec);
-    if (ec) {
-        std::error_code restore;
-        if (existing) std::filesystem::rename(backup, target, restore);
-        std::filesystem::remove(temporary, restore);
+    if (!replace_settings(temporary, directory / filename_)) {
         error_ = "Settings could not be replaced; previous settings are preserved."; return false;
     }
-    if (existing) std::filesystem::remove(backup, ec);
-    values_ = values; error_.clear(); return true;
+    values_ = values; ++revision_; error_.clear(); return true;
 }
 bool Preferences::set(std::string_view key, std::int64_t value) {
-    const auto def = std::find_if(definitions_.begin(), definitions_.end(), [&](const auto& d) { return key == d.key; });
-    if (def == definitions_.end() || value < def->low || value > def->high) { error_ = "Setting is outside its allowed range."; return false; }
-    auto replacement = values_; replacement[def->key] = value; return save(replacement);
+    return set_many({{key,value}});
+}
+bool Preferences::set_many(std::initializer_list<std::pair<std::string_view, std::int64_t>> changes) {
+    auto replacement = values_;
+    for (const auto& change : changes) {
+        const auto def = std::find_if(definitions_.begin(), definitions_.end(), [&](const auto& d) { return change.first == d.key; });
+        if (def == definitions_.end() || change.second < def->low || change.second > def->high) {
+            error_ = "Setting is outside its allowed range.";
+            return false;
+        }
+        replacement[def->key] = change.second;
+    }
+    return save(replacement);
 }
 bool Preferences::reset() { return save(defaults()); }
 }

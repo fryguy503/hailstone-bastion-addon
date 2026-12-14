@@ -58,7 +58,7 @@ end
 for _, pack in ipairs({"modern", "gamepad"}) do
   local draw, clicks, texts = nil, {}, {}
   local selected, refreshed, inspected, spells = {}, {}, {}, {}
-  local snapshots, closed = 0, 0
+  local snapshots, closed, windowReads = 0, 0, 0
   local search, combo, scroll, detailLoads = nil, nil, 0, 0
   local picker = "##journal-expedition-selector"
   local activeCombo, expeditionPreview, expeditionItems, expeditionSelected, expeditionFocused
@@ -78,6 +78,7 @@ for _, pack in ipairs({"modern", "gamepad"}) do
   local plugin = {
     expedition_journal = function(op, mode, id)
       if op == "window" then
+        windowReads = windowReads + 1
         check(mode == "visible", "journal polled the full state when hidden")
         if state.shown then return state end
         return
@@ -178,8 +179,11 @@ for _, pack in ipairs({"modern", "gamepad"}) do
     combo = nil
   end
 
-  for _ = 1, 30 do frame() end
-  check(snapshots == 0 and #selected == 0, "hidden journal read or requested server snapshots")
+  frame()
+  check(windowReads == 1, "legacy provider lost its Journal visibility check")
+  plugin.ui_visibility = function() return (1 << 12) | (state.shown and 1 << 13 or 0) end
+  for _ = 1, 1000 do frame() end
+  check(windowReads == 1 and snapshots == 0 and #selected == 0, "hidden journal read or requested server snapshots")
 
   state.shown = true
   frame()

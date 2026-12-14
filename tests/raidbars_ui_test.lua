@@ -1,6 +1,47 @@
 local root=ADDON_ROOT or(arg and arg[1])or"."
 local count=0;local function check(v,why)count=count+1;assert(v,why)end
 local Host=dofile(root.."/tests/raidbars_ui_host.lua")
+do
+ local module=dofile(root.."/ui/modern/lib/raidbar_draft.lua")
+ local panel,settings,profile={}, {show_pets=0,threshold=33}, {}
+ local rev,fail,commands=4,false,{}
+ local plugin={raidbars=function(op,revision,fields,rp)
+  if op=="presentation" then return "RP1|l=1" end
+  commands[#commands+1]={op,revision,fields,rp}
+  if fail then return {ok=0,error="fixture failure"} end
+  rev=rev+1
+  return {ok=1,revision=rev}
+ end}
+ local edited
+ local read,action=module.create({resetDesign=function()edited=nil end,
+  designProfile=function()return profile,edited end},panel,
+  {status=function()return plugin,(rev<<4)|1 end,invalidate=function()end})
+ local function request(verb,serial)return action(nil,nil,nil,{action=verb,serial=serial or 1})end
+ local function edit()
+  local d=read(1,plugin,{settings=settings},profile,rev,1)
+  d.raidbars("set","show_pets",1)
+  d.raidbars("set","threshold",60)
+  edited="RP1|l=0"
+ end
+ edit()
+ check(request("status") and #commands==0 and settings.threshold==33,"inline preferences leaked before Apply")
+ check(request("discard") and not request("status") and not edited,"discard retained profile changes")
+ edit()
+ fail=true
+ check(not request("apply") and request("status"),"failed Apply discarded the draft")
+ fail=false
+ check(request("apply") and commands[2][3]=="show_pets=1\nthreshold=60" and commands[2][4]==edited,
+  "combined draft did not batch changed values")
+ check(request("rollback") and commands[3][3]=="show_pets=0\nthreshold=33" and commands[3][4]=="RP1|l=1",
+  "failed sibling commit could not restore the old preferences")
+ check(not request("status",2) and not edited,"character or profile change kept an old draft")
+ local samples=dofile(root.."/ui/modern/lib/raidbar_preview.lua")
+ for _,n in ipairs({6,12,13,30,31,43,48,49,72}) do
+  local sample,votes=samples.roster(n,{show_pets=1,combine_pets=1,show_all=1,group_sort=1},"Full party")
+  check(#sample.rows==n and sample.rows[2].pets and votes.members.bryn1 and (n==6 or sample.rows[n].group==0),
+   "incomplete preview at "..n)
+ end
+end
 for _,pack in ipairs({"modern","gamepad"})do
  local calls={};local state={available=1,error="",in_zone=1,in_raid=1,can_manage=0,manager_supported=1,manager_review={active=0},
   roster_members={{name="MiRa",self=0},{name="ReLaYn",self=0},{name="Pet",pet=1}},roster_revision="18446744073709551615",settings={enabled=1,edit=0,clickable=1,clickthrough=0,show_all=1,group_sort=1,mana=0,
@@ -259,6 +300,7 @@ do
  local acceptOpen,sectionLive,requests=true,true,0
  hs={UI=setmetatable({windows={Shown=function()return true end,ChildShown=function()return false end},extensions={
   RegisterSection=function(window,section,placement,id,draw)
+   if section=="addon.design" then return nil end
    check(window=="UnitFrameManager"and section=="addon.settings"and placement=="after"and id=="raid-roster",
     "Raid settings registered outside the owned manager workspace")
    h.windows["Unit Frame Manager"]=draw
@@ -348,6 +390,64 @@ do
  x,y,w=placed(false)
  check(x==24 and y==160 and w==200,"Raid frame attached to a zero-width Party frame")
  modern=previousModern
+ h.restore()
+end
+
+do
+ local state={available=1,in_zone=1,in_raid=0,error="",settings={enabled=1,group_sort=1}}
+ local writes={}
+ local p={raidbar_flags=function()return (91<<4)|1 end,raidbars=function(op,...)
+  if op=="state" then return state end
+  if op=="presentation" then return "" end
+  writes[#writes+1]={op,...};return{ok=1}
+ end}
+ local h=Host.new(root,"modern",check,p)
+ local api=hs.UI
+ local section,openRequests=0,0
+ local context={frame="addon:bastion/raid-roster",element="Frame",tab="Layout"}
+ local expanded={}
+ hs={UI=setmetatable({windows={Shown=function()return true end,ChildShown=function()return false end},extensions={
+  RegisterSection=function(window,slot,placement,id,draw)
+   section=section+1
+   check(window=="UnitFrameManager" and slot=="addon.design" and placement=="after" and id=="raid-roster",
+    "Modern registered a separate raid settings workspace when inline Design was available")
+   h.windows.Design=function()draw(window,slot,placement,context)end
+   return "design:raid-roster"
+  end,
+  IsRegistered=function(handle)return handle=="design:raid-roster"end,
+ }},{__index=api})}
+ ui.managed_frame_register=function()return true end
+ ui.managed_frame_settings=function()return{}end
+ ui.managed_frame_open=function(id)openRequests=openRequests+1;return id=="raid-roster"end
+ ui.base_window=function()end
+ ui.CollapsingHeader=function(label)h.rendered[label]=true;return expanded[label]==true end
+ h.load("raidbars.lua")
+ BASTION_UI.raidbars=true;h.frame("Bastion Raid Bar Settings")
+ check(section==1 and openRequests==1 and not BASTION_UI.raidbars and not h.windowFlags["Raid Bar Settings"],
+  "Raid shortcut did not open Design directly on the new client")
+
+ expanded["Raid layout profiles##rb-design"]=true
+ h.boxes["Auto-select by raid size"]=true;h.buttons["Apply raid profile##rbprof"]=true
+ h.frame("Design")
+ check(h.rendered["Group raid members by subgroup##rb:group_sort"] and not h.childHeights["##rbprofiles-body"]
+  and #writes==1 and writes[1][1]=="presentation_set" and writes[1][2]:find("|a=1",1,true) and writes[1][3]==91,
+  "Raid layout profiles did not edit and save inside the native Design inspector")
+
+ context.tab="Visibility"
+ expanded["Class and health filters##rb-design"]=true
+ expanded["Raid visibility rules##rb-design"]=true
+ expanded["Roster management##rb-design"]=true
+ h.boxes["Hide group frames while raid frames are active##rb:hide_group"]=true
+ h.frame("Design")
+ check(h.rendered["##rb:threshold"] and h.rendered["Enable raid management##rb:manage"] and h.rendered["Add rule##rbprof"],
+  "Design visibility lost class rules, roster actions or profile visibility rules")
+ check(#writes==2 and writes[2][1]=="set" and writes[2][2]=="hide_group" and writes[2][3]==1,
+  "Group visibility did not save from Design")
+ context.element="mana";h.frame("Design")
+ check(h.rendered["Show observed raid mana##rb:mana"] and not h.rendered["Add rule##rbprof"],
+  "Mana visibility included unrelated raid controls or lost its observation switch")
+ context.element="health";h.frame("Design")
+ check(not next(h.rendered) and #writes==2,"Health design ran unrelated native raid setting actions")
  h.restore()
 end
 

@@ -20,10 +20,12 @@ local baseLayout = {
   columns = 4, width = 150, height = 44, groupGap = 6, memberGap = 3,
   grouped = true, title = true, headings = true, empty = false, mana = true, endurance = false,
   percent = true, roles = true, classTags = false, sort = "roster",
+  growth = "right", mineFirst = false, stable = false,
 }
 local layoutFields = {
   "columns", "width", "height", "groupGap", "memberGap", "grouped", "title", "headings",
   "empty", "mana", "endurance", "percent", "roles", "classTags", "sort",
+  "growth", "mineFirst", "stable",
 }
 local geometryFields = {
   columns = {"Columns", 1, 12}, width = {"Member width", 80, 500}, height = {"Member height", 16, 80},
@@ -33,6 +35,7 @@ local toggleFields = {
   {"grouped", "Group members into subgroups"}, {"title", "Show raid title"}, {"headings", "Show subgroup headings"},
   {"empty", "Show empty group slots"}, {"mana", "Show observed mana"}, {"endurance", "Show observed endurance"},
   {"percent", "Show health percentage"}, {"roles", "Show role markers"}, {"classTags", "Show class abbreviations"},
+  {"mineFirst", "My subgroup first"}, {"stable", "Keep healer targets in roster order"},
 }
 local tiers = {
   {"small", "1-12 members", "small"}, {"medium", "13-30 members", "compact"},
@@ -40,6 +43,8 @@ local tiers = {
 }
 local styles, styleLabels = {"hailstone", "class", "subdued"},
   {hailstone = "Hailstone Default", class = "Class Health", subdued = "Subdued"}
+local directions, directionLabels = {"right", "left", "down", "up"},
+  {right = "Right", left = "Left", down = "Down", up = "Up"}
 local sorts, sortLabels = {"roster", "name", "health"},
   {roster = "Roster order", name = "Name", health = "Lowest health"}
 local visibilityIds = {"all", "combat", "triage", "my-group", "available", "support", "critical", "custom"}
@@ -71,6 +76,7 @@ local function layoutValue(key, value)
   local bounds = geometryFields[key]
   if bounds then return integer(value, bounds[2], bounds[3]) end
   if key == "sort" and sortLabels[value] then return value end
+  if key == "growth" and directionLabels[value] then return value end
   if type(baseLayout[key]) == "boolean" then
     if type(value) == "boolean" then return value end
     return flag(value)
@@ -393,6 +399,8 @@ local function drawLayout(draft)
     end
   end
   local sort = choose("Member order##rbprof", geometry.sort, sorts, sortLabels)
+  local growth = choose("Grow groups##rbprof", geometry.growth, directions, directionLabels)
+  if growth ~= geometry.growth then changeLayout(draft, id, "growth", growth) end
   if sort ~= geometry.sort then changeLayout(draft, id, "sort", sort) end
   for i, field in ipairs(toggleFields) do
     local value, changed = ui.Checkbox(toggleLabels[i], geometry[field[1]])

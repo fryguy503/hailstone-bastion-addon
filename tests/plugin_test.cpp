@@ -1,4 +1,5 @@
 #include "citadel_test_host.h"
+#include "citadel_services.h"
 #include "hailstone_byte_io.h"
 #include <algorithm>
 #include <array>
@@ -29,6 +30,17 @@ int legacy_map_policy_read(HailstoneMapPolicy* out,std::size_t prefix) {
     return 1;
 }
 int main() { try {
+    {
+        Host scope;
+        using namespace bastion::services;
+        PulseContext pulse(&scope.api);
+        check(context(&scope.api,true,true)->incarnation==10,"pulse did not read the active character");
+        scope.incarnation=44;
+        check(context(&scope.api,true,true)->incarnation==10 && !context(&scope.api,false,true),
+              "pulse did not share one valid observation or ignored eligibility");
+        guarded_ui(&scope.api,[] { return 1; });
+        check(context(&scope.api,true,true)->incarnation==44,"nested action saw a stale pulse");
+    }
     check(hailstone_plugin_abi()==HAILSTONE_PLUGIN_ABI,"plugin export does not report the SDK ABI");
     Host binding;
     static unsigned binding_calls=0;
@@ -195,6 +207,9 @@ int main() { try {
         return out.scalar;
     };
     check((visibility()&0x555)==0x555,"active Bastion session did not expose all six window flags");
+    constexpr int wake_hints=1<<12, journal_shown=1<<13, possible_warning=1<<14;
+    check((visibility()&(wake_hints|journal_shown|possible_warning))==wake_hints,
+          "quiet session missing wake hints or marked an idle tool active");
     constexpr int pet_inventory_shown=1<<7;
     check(!(visibility()&pet_inventory_shown),"pet inventory started open");
     const auto* petinv=hooks->command_line("/petinv");
@@ -210,12 +225,14 @@ int main() { try {
         journal_action.s="close";
         HailstoneArgs close{{journal_action}}; HailstoneOut closed;
         check(journal.fn(journal.self,&close,&closed)==1,"failed to close the Expedition Journal for alias testing");
+        check(!(visibility()&journal_shown),"closed Journal still requested updates");
         journal_action.s="window";
         HailstoneArgs window{{journal_action,visible_only}}; HailstoneOut current;
         check(journal.fn(journal.self,&window,&current)==0,"Expedition Journal was open before the command");
         const auto* replacement=hooks->command_line(line);
         check(replacement && !*replacement && journal.fn(journal.self,&window,&current)==1 && current.shown,
               "Expedition Journal command failed to open its window");
+        check(visibility()&journal_shown,"opened Journal did not wake");
         replacement=hooks->command_line(line);
         check(replacement && !*replacement && journal.fn(journal.self,&window,&current)==1 && current.shown,
               "repeating the Expedition Journal command closed its window");
@@ -481,5 +498,13 @@ int main() { try {
     check(measurements==old_measurements+1&&h.sent.size()==old_sent+1,
           "a byte outside LoginInfo.zoning preserved an earlier login's receipt");
     ShutdownPlugin();
+    InitializePlugin();
+    h.api.remove_ui_function=[](void* raw,const char* name) {
+        auto& functions=static_cast<Host*>(raw)->functions;
+        functions.erase(name);
+        if (std::string_view(name)=="citadel") throw std::runtime_error("fixture removal failure");
+    };
+    ShutdownPlugin();
+    check(h.functions.empty(),"an early unload failure skipped an unrelated module");
     std::cout<<checks<<" plugin checks passed\n"; return 0;
 } catch(const std::exception& e) { std::cerr<<e.what()<<'\n'; return 1; } }

@@ -19,13 +19,38 @@ local partyRect
 local styles={["Hailstone Default"]="hailstone",["Class Health"]="class",Subdued="subdued"}
 local fonts={Small=10,Default=12,Large=14}
 
-function M.registerSettings(draw)
+function M.registerSettings(drawDesign,drawLegacy,draft,preview)
  if not registered or type(ui.managed_frame_open)~="function" then return end
  local extensions=hs and hs.UI and hs.UI.extensions
  local register=extensions and extensions.RegisterSection
  if type(register)~="function" then return end
- local ok,handle=pcall(register,"UnitFrameManager","addon.settings","after",id,draw)
+ local ok,handle=pcall(register,"UnitFrameManager","addon.design","after",id,drawDesign)
+ if not ok or type(handle)~="string" then
+  ok,handle=pcall(register,"UnitFrameManager","addon.settings","after",id,drawLegacy)
+ end
  if ok and type(handle)=="string" then settingsSection=handle end
+ if settingsSection and ui.managed_frame_hud and draft and preview then
+  local registeredDraft=register("UnitFrameManager","addon.draft","after",id,draft)
+  if registeredDraft then
+   M.staged=true
+   register("UnitFrameManager","addon.preview","after",id,preview)
+  end
+ end
+end
+
+local shell=ui.managed_frame_hud
+function M.hasWindow() return registered and type(shell)=="function" end
+function M.scale() if M.hasWindow() then return shell(id,"scale") end end
+function M.dragItem() if M.hasWindow() then return shell(id,"drag") end end
+function M.frameMenu() if M.hasWindow() then return shell(id,"menu") end end
+function M.openArrange()
+ return M.hasWindow() and settingsSection and ui.managed_frame_open(id,"Arrange")==true
+end
+function M.window(opts,body)
+ if not M.hasWindow() then return end
+ local r=opts.hideParty and partyRect or nil
+ return shell(id,"window",body,opts.width,opts.height,opts.placeX,opts.placeY,opts.clickThrough==true,
+  r and r.x,r and r.y,r and r.w,r and r.h)
 end
 
 function M.openSettings()
@@ -49,7 +74,9 @@ function M.read()
  if not registered then return end
  local registration,revision
  if frameRevision then
-  registration,revision=frameRevision(id)
+  local generation
+  registration,revision,generation=frameRevision(id)
+  if generation~=M.generation then M.generation=generation;partyRect=nil;cached=nil end
   if not registration then cached,previousRegistration,previousRevision=nil,nil,nil;return end
  elseif settingsRevision then
   revision=settingsRevision()

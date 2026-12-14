@@ -8,6 +8,7 @@ local fontSizes = {Small = 10, Default = 12, Large = 14}
 local settings = hs and hs.UI and hs.UI.settings
 local readClassColor = settings and settings.ClassColor
 local classColors, classRead, paintRevision = {}, {}, 0
+local fontRevision
 -- Modern hosts without a configurable class palette use one color per class role.
 local roleColor = {
   tank = {.45, .70, 1, 1}, healer = {.42, .88, .55, 1},
@@ -25,6 +26,7 @@ end
 
 function M.beginPaint()
   paintRevision = paintRevision + 1
+  fontRevision = ui.GetIO().fontRevision
 end
 
 local function classColor(id, fallback)
@@ -111,7 +113,7 @@ function M.config(uf, saved, appearance, settings)
   pet.nameInside, pet.nameSlot, pet.statusSlot = true, "Health bar", "Health bar"
   pet.showRoles, pet.showLevel, pet.showClass = false, false, false
   pet.bars = {health = copy(c.bars.health)}
-  pet.bars.health.height = math.max(4, (settings.pet_height > 0 and settings.pet_height or 12) - 2 * pet.padding)
+  pet.bars.health.height = math.max(4, ((settings.pet_height or 0) > 0 and settings.pet_height or 12) - 2 * pet.padding)
   pet.bars.health.readoutPlace = "Inside bar"
   return c, pet
 end
@@ -134,14 +136,19 @@ function M.layout(uf, tile, c, width, minimum, scale)
   if tile.styleLayout and tile.styleHP == hp and tile.styleMP == mana and tile.styleEN == endurance then
     return tile.styleHeight
   end
-  local parts = {}
+  local parts = tile.parts or {}
+  for i = 1, #parts do parts[i] = nil end
+  tile.parts = parts
   for _, entry in ipairs(entries) do
     entry.fraction = entry.id == "health" and hp or entry.id == "mana" and mana or entry.id == "endurance" and endurance or nil
     local readout = uf.HeaderText(c, entry)
     if readout then parts[#parts + 1] = readout end
   end
-  local layout = uf.LiveLayout(c, entries, math.max(1, width / scale - c.padding * 2), tile.styleLayout)
-  local status = hp == 0 and "Dead" or hp == nil and "Unavailable" or nil
+  -- Reserve the same lane for all members until the check closes. The native
+  -- unit renderer places its percent inside the bar, independently of the header.
+  local inner = math.max(1, width / scale - c.padding * 2 - (tile.readyLane or 0))
+  local layout = uf.LiveLayout(c, entries, inner, tile.styleLayout)
+  local status = hp == 0 and "Dead" or hp == nil and (inner < 135 and "N/A" or "Unavailable") or nil
   local name = data.name
   local headerName = uf.NameText(c, name, layout.rects.health)
   local headerStatus = uf.HeaderStatus(c, status, layout.rects.health)
@@ -151,13 +158,13 @@ function M.layout(uf, tile, c, width, minimum, scale)
     elseif nameInside then name = data.tag .. " " .. name
     else parts[#parts + 1] = data.tag end
   end
-  if c.showClass and data.classTag then
+  if c.showClass and data.classTag and inner >= 100 and not status then
     if nameInside then name = name .. " " .. data.classTag else parts[#parts + 1] = data.classTag end
   end
-  if c.showLevel and (row.level or 0) > 0 then
+  if c.showLevel and (row.level or 0) > 0 and inner >= 100 and not status then
     if nameInside then name = name .. " " .. row.level else parts[#parts + 1] = tostring(row.level) end
   end
-  if headerStatus then parts[#parts + 1] = headerStatus end
+  if headerStatus then table.insert(parts, 1, headerStatus) end
   local details = #parts > 0 and table.concat(parts, "  ") or nil
   local font = fontSizes[c.textSize] or fontSizes.Default
   tile.styleHeader = (headerName or details) and font + 3 or 0
@@ -169,9 +176,17 @@ function M.layout(uf, tile, c, width, minimum, scale)
   return tile.styleHeight
 end
 
-local function cardText(uf, anchor, x, y, width, alpha, font, value, color)
+local function cardText(uf, anchor, x, y, width, alpha, font, value, color, owner, key)
   if not value or width < font then return end
   local tx, align = uf.TextAnchor(anchor, x, width)
+  local cached = owner and owner[key]
+  local revision = fontRevision
+  if cached and cached.value == value and cached.width == width and cached.font == font and cached.align == align
+      and cached.revision == revision then
+    ui.DrawText(tx - cached.offset, y, color[1], color[2], color[3], alpha * (color[4] or 1), cached.fitted, font)
+    return
+  end
+  local raw, origin = value, tx
   local tw, th = ui.CalcTextSize(value)
   if th and th > 0 then
     if tw * font / th > width then
@@ -188,21 +203,55 @@ local function cardText(uf, anchor, x, y, width, alpha, font, value, color)
     local offset = align == "right" and tw or align == "center" and tw / 2 or 0
     tx = tx - offset * font / th
   end
+  if owner then
+    local record = cached or {}
+    record.value, record.width, record.font, record.align = raw, width, font, align
+    record.fitted, record.offset, record.revision = value, origin - tx, revision
+    owner[key] = record
+  end
   ui.DrawText(tx, y, color[1], color[2], color[3], alpha * (color[4] or 1), value, font)
 end
 
-function M.heading(uf, c, title, count, x, y, width, height, scale)
+function M.heading(uf, c, title, count, x, y, width, height, scale, cache)
   local theme = modern_colors or {}
   local font, padding = 12 * scale, 5 * scale
   local countWidth = count and width >= 90 * scale and 30 * scale or 0
   local textY = y + (height - font) / 2
   local alpha = c.opacity / 100
-  cardText(uf, "Left", x + padding, textY, width - 2 * padding - countWidth, alpha, font, title, theme.muted or c.textColor)
+  cardText(uf, "Left", x + padding, textY, width - 2 * padding - countWidth, alpha, font, title, theme.muted or c.textColor, cache, "titleFit")
   if countWidth > 0 then
-    cardText(uf, "Right", x + width - padding - countWidth, textY, countWidth, alpha, font, count, theme.faint or c.textColor)
+    cardText(uf, "Right", x + width - padding - countWidth, textY, countWidth, alpha, font, count, theme.faint or c.textColor, cache, "countFit")
   end
   local ink = theme.ink or c.border
   ui.DrawLine(x + padding, y + height - scale, x + width - padding, y + height - scale, ink[1], ink[2], ink[3], .09 * alpha, 1)
+end
+
+function M.empty(uf, c, x, y, width, height, scale, hovered)
+  local theme = modern_colors or {}
+  local ink = theme.ink or c.border
+  ui.DrawRectFilled(x, y, x + width, y + height, ink[1], ink[2], ink[3], hovered and .12 or .04, c.radius * scale)
+  cardText(uf, "Center", x, y + (height - 11 * scale) / 2, width, c.opacity / 100, 11 * scale,
+    "Empty", theme.faint or c.textColor)
+end
+
+function M.editor(uf, c, x, y, width, scale)
+  local theme = modern_colors or {}
+  local height, font, padding = 24 * scale, 12 * scale, 6 * scale
+  local doneWidth = math.min(width / 2, 52 * scale)
+  local moveWidth = width - doneWidth
+  local bg, accent = c.background, theme.accent or c.border
+  ui.DrawRectFilled(x, y, x + width, y + height, bg[1], bg[2], bg[3], .95, c.radius * scale)
+  ui.DrawRect(x, y, x + width, y + height, accent[1], accent[2], accent[3], .85, c.radius * scale, math.max(1, scale))
+  ui.SetCursorScreenPos(x, y)
+  ui.InvisibleButton("##raid-edit-drag", moveWidth, height)
+  local moving = ui.IsItemActive and ui.IsItemActive()
+  cardText(uf, "Left", x + padding, y + (height - font) / 2, moveWidth - padding, 1, font, "Move raid frames", c.textColor)
+  local splitX = x + moveWidth
+  ui.DrawLine(splitX, y + scale, splitX, y + height - scale, accent[1], accent[2], accent[3], .55, 1)
+  ui.SetCursorScreenPos(splitX, y)
+  local done = ui.InvisibleButton("##raid-edit-done", doneWidth, height)
+  cardText(uf, "Center", splitX, y + (height - font) / 2, doneWidth, 1, font, "Done", c.textColor)
+  return moving, done
 end
 
 function M.draw(uf, tile, c, x, y, width, height, scale, hovered, selected, reserved)
@@ -229,13 +278,18 @@ function M.draw(uf, tile, c, x, y, width, height, scale, hovered, selected, rese
   local font = tile.styleFont * scale
   if tile.styleHeader > 0 then
     local usable = math.max(1, inner - reserved)
-    local nameWidth = header and usable * .54 or usable
+    local nameWidth = header and usable * (tile.styleStatus and .32 or .54) or usable
     local headerWidth = name and usable - nameWidth or usable
     local nameColor = uf.NameColor(c, unit) or c.textColor
-    cardText(uf, c.nameAnchor, left, y + padding, nameWidth, alpha, font, name, nameColor)
-    cardText(uf, c.statusAnchor, left + (name and nameWidth or 0), y + padding, headerWidth, alpha, font, header, c.textColor)
+    cardText(uf, c.nameAnchor, left, y + padding, nameWidth, alpha, font, name, nameColor, tile, "nameFit")
+    cardText(uf, c.statusAnchor, left + (name and nameWidth or 0), y + padding, headerWidth, alpha, font, header, c.textColor, tile, "headerFit")
   end
-  uf.Draw(c, tile.styleLayout, left, y + padding + tile.styleHeader * scale, scale, data.button, unit)
+  uf.Draw(c, tile.styleLayout, left, y + padding + tile.styleHeader * scale, scale, tile.drawId or data.button, unit)
+  if low and selected and c.selection then
+    -- Selection retains its outline. A separate left marker keeps the warning visible.
+    ui.DrawLine(x + scale, y + 2 * scale, x + scale, y + height - 2 * scale,
+      low[1], low[2], low[3], alpha * (low[4] or 1), 3 * scale)
+  end
 end
 
 return M

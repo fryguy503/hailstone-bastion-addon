@@ -41,7 +41,15 @@ for _,pack in ipairs({"modern","gamepad"})do
   local function frame()harness.advance();options=0;lines={};draw();harness.balanced();clicks={};pick=nil;needle=nil end
   for _=1,120 do frame()end
   check(visibilityReads==120 and stateReads==0 and #calls==0 and options==0,"hidden window requested full faction state")
-  BASTION_UI.factions=true;frame();check(options==0 and #calls==0,"initial view selected a category")
+  s.shown=true;frame();check(options==0 and #calls==0,"initial view selected a category")
+  local beforeToggle=stateReads
+  p.ui_visibility=function()return (s.shown and 3 or 1)<<2 end
+  s.shown=false
+  for _=1,120 do frame()end
+  check(stateReads==beforeToggle and not BASTION_UI.factions and #lines==0,"native faction toggle lost to stale Lua flag")
+  s.shown=true;frame()
+  check(BASTION_UI.factions and stateReads==beforeToggle+1,"faction hub reopen did not draw")
+  p.ui_visibility=nil
   pick="All factions";frame();frame();check(options==100 and #calls==0,"page budget/default passive")
   clicks["Next factions"]=true;frame();frame();check(options==50,"page two bound")
   s.revision="changed";frame();check(options==50,"background snapshot reset page")

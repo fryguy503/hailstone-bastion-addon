@@ -39,7 +39,7 @@ local function rebuild()
 end
 ui.window("Bastion Factions",function()
   local p=Host.FramePlugin()
-  local active,shown=Host.FrameVisibility(p,"factions")
+  local active,shown,legacy=Host.FrameVisibility(p,"factions")
   if not active then
     BASTION_UI.factions=false
     if wasActive then
@@ -49,8 +49,14 @@ ui.window("Bastion Factions",function()
     return
   end
   wasActive=true
-  if not shown and not BASTION_UI.factions then return end
+  -- Only a provider without a shown bit may defer visibility to the Lua window.
+  local localOnly=legacy and legacy.shown==nil
+  if not shown and not (localOnly and BASTION_UI.factions) then
+    BASTION_UI.factions=false
+    return
+  end
   local s=p.factions("state",revision);if not s then return end
+  if s.shown==false then BASTION_UI.factions=false;return end
   if s.search_revision and commandSearch~=s.search_revision then
     commandSearch=s.search_revision;query=s.search or"";page=1;filterKey=nil
   end
@@ -74,7 +80,6 @@ ui.window("Bastion Factions",function()
     if not found then category=0 end
     if selected then local exists=false;for _,e in ipairs(rows)do if e.id==selected then exists=true;break end end;if not exists then selected=nil end end
   end
-  if not s.shown and not BASTION_UI.factions then return end
   local visible,open=R.begin("Bastion Factions",1120,740);BASTION_UI.factions=open
   if not open then p.factions("close")end
   if visible then

@@ -20,6 +20,7 @@ public:
     void pulse();
     bool packet(std::uint16_t opcode, const void* data, std::size_t size);
     bool open();
+    bool shown() const { return shown_; }
 
 private:
     enum class Mode : std::uint16_t { Normal = 1, Bloodbound, Vigil, Copium, Sleepers, TofsGroup, TofsRaid, BrokenAccord, Firefell };

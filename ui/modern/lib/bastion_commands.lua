@@ -32,20 +32,50 @@ local localCommands={
 }
 local catalog,query,staff,category,page,selected,arguments,prepared,message=nil,"",false,"All",1,nil,"",nil,""
 local pageSize=16
-function M.reset()catalog=nil;query="";staff=false;category="All";page=1;selected=nil;arguments="";prepared=nil;message=""end
+local rows,serverCount={},0
+function M.clearSelection()
+  selected,arguments,prepared,message=nil,"",nil,""
+end
+function M.reset()
+  if catalog then catalog=nil;rows={};serverCount=0 end
+  query,staff,category,page="",false,"All",1
+  M.clearSelection()
+end
+local function indexCommand(source,isLocal)
+  local row={name=source.name,help=source.help,access=isLocal and "Player" or source.access,
+    category=isLocal and "Addon" or source.category,shortcut=isLocal and "" or source.shortcut,
+    tool=source.tool,local_command=isLocal}
+  row.key=row.name:lower()
+  row.search=table.concat({row.name,row.help or "",row.shortcut or "",row.access or "",row.category or ""}," "):lower()
+  row.label=(isLocal and "" or "#")..row.name.."##command:"..row.name
+  catalog[#catalog+1]=row
+end
+local function filter()
+  local needle=query:lower()
+  local count=0
+  for _,row in ipairs(catalog)do
+    if (staff or row.access=="Player") and (category=="All" or row.category==category)
+        and (needle=="" or row.search:find(needle,1,true)) then
+      count=count+1;rows[count]=row
+    end
+  end
+  for i=#rows,count+1,-1 do rows[i]=nil end
+  page=1
+  M.clearSelection()
+end
 local function commandLine(row)return(row.local_command and row.name or"#"..row.name)..(arguments~=""and" "..arguments or"")end
 local function validArguments(value)return #value<=768 and not value:find("[%z\1-\31\127]")end
 function M.draw(p,frame)
   R.s=frame and frame.s or C.scale()
+  local dirty=not catalog
   if not catalog then
     local result=p.commands and p.commands("catalog")
     if not result then C.note("The command catalog is unavailable.","warn");return end
-    catalog={};for _,row in ipairs(result.commands or{})do catalog[#catalog+1]=row end
-    for _,source in ipairs(localCommands)do
-      local row={};for k,v in pairs(source)do row[k]=v end
-      row.local_command=true;row.category="Addon";row.access="Player";row.shortcut="";catalog[#catalog+1]=row
-    end
-    table.sort(catalog,function(a,b)return a.name:lower()<b.name:lower()end)
+    catalog={}
+    for _,row in ipairs(result.commands or{})do indexCommand(row,false)end
+    serverCount=#catalog
+    for _,source in ipairs(localCommands)do indexCommand(source,true)end
+    table.sort(catalog,function(a,b)return a.key<b.key end)
   end
   local oldQuery=query;query=ui.InputText("Search commands and help",query,128)
   local oldStaff=staff;staff=select(1,ui.Checkbox("Include staff commands",staff))
@@ -54,21 +84,14 @@ function M.draw(p,frame)
     for _,value in ipairs({"All","Addon","Bastion","Server"})do if ui.Selectable(value,category==value)then category=value end end
     ui.EndCombo()
   end
-  if oldQuery~=query or oldStaff~=staff or oldCategory~=category then page=1;prepared=nil end
-  local rows,serverCount={},0
-  for _,row in ipairs(catalog)do
-    if not row.local_command then serverCount=serverCount+1 end
-    local haystack=(row.name.." "..(row.help or"").." "..(row.shortcut or"").." "..(row.access or"").." "..(row.category or"")):lower()
-    if(staff or row.access=="Player")and(category=="All"or row.category==category)and(query==""or haystack:find(query:lower(),1,true))then rows[#rows+1]=row end
-  end
+  if dirty or oldQuery~=query or oldStaff~=staff or oldCategory~=category then filter() end
   local pages=math.max(1,math.ceil(#rows/pageSize));page=math.max(1,math.min(page,pages))
   C.field("Command library",serverCount.." server  |  "..#localCommands.." addon  |  "..#rows.." matching  |  page "..page.." / "..pages)
   C.card("bastion-command-list",0,math.min(320*R.s,R.height_for(320,220,120)),function()
     R.table("bastion-commands",{{"Command",2},{"Access",1},{"Category",1}},function()
       for i=(page-1)*pageSize+1,math.min(page*pageSize,#rows)do
         local row=rows[i];ui.TableNextRow();R.cell()
-        local label=(row.local_command and row.name or"#"..row.name).."##command:"..row.name
-        if ui.Selectable(label,selected==row.name)then selected=row.name;arguments="";prepared=nil;message=""end
+        if ui.Selectable(row.label,selected==row)then M.clearSelection();selected=row end
         C.tooltip(row.help);R.cell();C.note(row.access or"Unknown",row.access=="Player"and"muted"or"warn")
         R.cell();C.note(row.category or"Server","muted")
       end
@@ -77,7 +100,7 @@ function M.draw(p,frame)
   end)
   if C.button("Previous commands",0,false,page>1)then page=page-1 end
   ui.SameLine();if C.button("Next commands",0,false,page<pages)then page=page+1 end
-  local row;for _,entry in ipairs(rows)do if entry.name==selected then row=entry;break end end
+  local row=selected
   if not row then prepared=nil;C.note("Select a command to read its complete help and prepare arguments.","muted");return end
   C.section(row.local_command and row.name or"#"..row.name,row.help)
   C.field("Required access",row.access or"Unknown",row.access=="Player"and"muted"or"warn")

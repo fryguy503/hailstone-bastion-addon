@@ -29,7 +29,16 @@ for _,pack in ipairs({"modern","gamepad"})do
   local function frame()harness.advance();draw();harness.balanced();clicks={};pick=false end
   for _=1,120 do frame()end
   check(visibilityReads==120 and stateReads==0 and #calls==0,"hidden pet inventory requested slots or cursor eligibility")
-  BASTION_UI.pet_inventory=true;pick=true;frame();check(#calls==0,"selection action")
+  s.shown=true;pick=true;frame();check(#calls==0,"selection action")
+  clicks["Review equip cursor"]=true;frame()
+  local beforeToggle=stateReads
+  p.ui_visibility=function()return (s.shown and 3 or 1)<<6 end
+  s.shown=false;labels={}
+  for _=1,120 do frame()end
+  check(stateReads==beforeToggle and not BASTION_UI.pet_inventory and not next(labels),"native pet toggle left a live window")
+  s.shown=true;clicks["Yes, change pet equipment"]=true;frame()
+  check(stateReads==beforeToggle+1 and #calls==0 and BASTION_UI.pet_inventory,"pet window reopened with pending action")
+  p.ui_visibility=nil;pick=true;frame()
   check(labels.Ready and not labels["Equipment changes are unavailable for charmed pets."],"eligible charm inventory showed a restriction")
   clicks["Inspect item"]=true;frame();check(#calls==1 and calls[1][1]=="inspect"and calls[1][2]==s.revision and calls[1][3]=="13","readonly inspect identity")
   calls={};clicks["Review equip cursor"]=true;frame();check(#calls==0,"review equipped")

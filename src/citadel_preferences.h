@@ -2,11 +2,13 @@
 #include "hailstone_plugin.h"
 #include <cstdint>
 #include <filesystem>
+#include <initializer_list>
 #include <map>
 #include <optional>
 #include <span>
 #include <string>
 #include <string_view>
+#include <utility>
 
 namespace bastion {
 // Resolve the host's writable path only when its live character/server scope changes.
@@ -35,19 +37,23 @@ class Preferences {
 public:
     Preferences(std::string filename, std::span<const Preference> definitions);
     void refresh(const PluginHostApi* host);
-    void invalidate_context() { directory_cache_.reset(); }
+    void invalidate_context() { directory_cache_.reset(); ++revision_; }
+    std::uint64_t revision() const { return revision_; }
     bool set(std::string_view key, std::int64_t value);
+    bool set_many(std::initializer_list<std::pair<std::string_view, std::int64_t>> changes);
     std::int64_t get(std::string_view key) const;
     bool reload();
     bool reset();
     const std::string& error() const { return error_; }
 private:
+    bool load_file(const std::filesystem::path& path);
     bool save(const std::map<std::string, std::int64_t>& values);
     std::map<std::string, std::int64_t> defaults() const;
     std::string filename_, error_;
     std::span<const Preference> definitions_;
     std::filesystem::path directory_;
     CharacterDirectory directory_cache_;
+    std::uint64_t revision_ = 1;
     std::map<std::string, std::int64_t> values_;
 };
 }

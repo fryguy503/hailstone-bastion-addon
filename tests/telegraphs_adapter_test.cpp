@@ -511,6 +511,53 @@ void draping_survives_appearance_choices() {
     }
 }
 
+void palette_transaction() {
+    Rig r;
+    const auto directory = std::filesystem::temp_directory_path() /
+        ("bastion-palette-" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count())) / u8"équipe";
+    struct Cleanup {
+        std::filesystem::path dir;
+        ~Cleanup() { std::error_code ec; std::filesystem::remove_all(dir, ec); }
+    } cleanup{directory.parent_path()};
+    std::filesystem::create_directories(directory);
+    const auto bytes=directory.u8string();
+    r.config_path.assign(reinterpret_cast<const char*>(bytes.data()),bytes.size());
+    r.api.character_config_dir=[](void* self,char* out,std::size_t size) {
+        const auto& path=static_cast<Rig*>(self)->config_path;
+        if (path.size()>=size) return 0;
+        std::memcpy(out,path.c_str(),path.size()+1);
+        return static_cast<int>(path.size());
+    };
+    bastion::Preferences palette("telegraphs.cfg",tel::preferences());
+    palette.refresh(&r.api);
+    const auto before=palette.revision();
+    check(!palette.set_many({{"edge_width",48},{"opacity",150}}) && palette.get("edge_width")==32 &&
+          palette.revision()==before, "rejected palette applied partially");
+    check(palette.set_many({{"edge_width",48},{"opacity",75}}) && palette.revision()==before+1,
+          "palette did not commit in one revision");
+    const auto target=directory/"telegraphs.cfg",backup=directory/"telegraphs.cfg.previous";
+    std::filesystem::rename(target,backup);
+    check(palette.reload() && palette.get("edge_width")==48,"missing primary lost complete palette");
+    std::ofstream(target)<<"# Bastion settings\nedge_width=17\n";
+    check(palette.reload() && palette.get("edge_width")==48,"truncated primary overrode complete palette");
+    std::filesystem::remove(backup);
+    std::filesystem::create_directory(backup);
+    std::ofstream(backup/"occupied")<<"unavailable";
+    const auto revision=palette.revision();
+    check(!palette.set_many({{"edge_width",31},{"opacity",46}}) && !palette.error().empty() &&
+          palette.get("edge_width")==48 && palette.get("opacity")==75 && palette.revision()==revision,
+          "failed replace published partial settings");
+#ifdef _WIN32
+    const auto deep = directory / std::string(112, 'a') / std::string(112, 'b');
+    const auto deep_bytes = deep.u8string();
+    r.config_path.assign(reinterpret_cast<const char*>(deep_bytes.data()), deep_bytes.size());
+    palette.invalidate_context();
+    palette.refresh(&r.api);
+    check(deep.native().size() >= 260 && palette.set("edge_width", 33) && palette.set("edge_width", 42) &&
+          palette.reload() && palette.get("edge_width") == 42, "long Windows settings path failed to save or reload");
+#endif
+}
+
 void failed_world_warning_reaches_hud_without_proof() {
     Rig r;
     r.api.add_ui_function = [](void* context, const char*, HailstoneUiFn fn, void* user) {
@@ -561,6 +608,7 @@ void failed_world_warning_reaches_hud_without_proof() {
     check(poll(true, false).tables == 0, "A stale optional fallback marshaled an empty table");
 
     r.incoming(circle(43));
+    check(r.addon->value.may_warn(), "Required warning failed to wake the HUD before its first receipt");
     const auto immediate = poll(true);
     check(immediate.tables == 2 && immediate.numbers.at("id") == 43 && !immediate.text.contains("reason"),
           "A required HUD warning waited for a failed ground render");
@@ -573,6 +621,7 @@ void failed_world_warning_reaches_hud_without_proof() {
     check(after_gap.tables == 2 && after_gap.numbers.at("remaining_ms") < immediate.numbers.at("remaining_ms") &&
           r.count(tel::Action::Presented) == 0, "A draw gap removed the deadline cue or yielded a proof");
     r.incoming(control(tel::Action::Cancel, 43, 4));
+    check(!r.addon->value.may_warn(), "Cancelling the final warning kept the HUD active");
     check(poll().tables == 1, "A cancelled required alert survived a draw gap");
     r.incoming(circle(44));
     const auto until_impact = poll().numbers.at("remaining_ms");
@@ -911,6 +960,34 @@ void modern_shared_floor_allowance() {
     r.finish(r.serial); r.addon->pulse();
     check(r.count(tel::Action::Presented) == 200, "Multiple admitted complete markers lost final presentation proofs");
 }
+void dense_out_of_order_receipts() {
+    Rig r; r.connect();
+    for (std::uint32_t id = 1; id <= tel::kMaximumActive; ++id) {
+        r.incoming(circle(id, static_cast<float>(id * 20), 0));
+    }
+    r.now += 16; r.frame();
+    check(r.submissions.size() == tel::kMaximumActive, "Full scene missed a required footprint");
+    const auto first = std::move(r.submissions);
+    r.submissions.clear(); r.probes.clear();
+    r.now += 16; r.frame();
+    check(r.submissions.size() == first.size() && r.probes.empty(), "Stable scene lost a cached footprint");
+    const auto& failed = first[127];
+    r.result(failed, HAILSTONE_WORLD_RECORDED, 0, 1);
+    for (auto it = first.rbegin(); it != first.rend(); ++it) r.result(*it);
+    r.finish(first.front().frame); r.addon->pulse();
+    check(r.count(tel::Action::Presented) == tel::kMaximumActive - 1,
+          "Overlapping frames lost proofs or accepted a duplicate after a bad revision");
+    for (const auto& saved : r.submissions) r.result(saved);
+    r.finish(r.serial); r.addon->pulse();
+    check(r.count(tel::Action::Presented) == tel::kMaximumActive && r.sent.back().id == 128,
+          "A later valid receipt failed to certify exactly the missing footprint");
+    r.submissions.clear();
+    ++r.collision_revision; r.now += 16; r.frame();
+    check(!r.probes.empty() && r.submissions.size() == first.size(), "Terrain change failed to rebuild the full scene");
+    r.submissions.clear();
+    r.now += 5100; r.frame();
+    check(r.submissions.empty(), "A reused frame retained expired warnings");
+}
 void invalid_scene_and_clock_guards() {
     for (unsigned invalid = 0; invalid < 9; ++invalid) {
         Rig r; r.announce(); r.addon->game_state(GAMESTATE_INGAME); auto frame = r.context();
@@ -955,6 +1032,7 @@ int main() {
     try {
         actual_adapter_flow_and_axes(); absent_services_and_routing(); receipt_failure_paths(); lifecycle_and_runtime_capability();
         skipped_draws_keep_current_warnings();
+        palette_transaction();
         drawn_anchor_boundary(); failed_world_warning_reaches_hud_without_proof(); draping_survives_appearance_choices(); malformed_patch_results(); near_collinear_host_region();
 #ifdef BASTION_SDK_DECALS
         semantic_decals_preserve_routing_and_proofs();
@@ -969,7 +1047,7 @@ int main() {
 #endif
         resume_legacy_surface_work_across_frames(); cached_warning_preserves_server_pulse();
         stationary_clock_reuses_valid_terrain_proofs();
-        modern_shared_floor_allowance(); invalid_scene_and_clock_guards();
+        modern_shared_floor_allowance(); dense_out_of_order_receipts(); invalid_scene_and_clock_guards();
         std::cout << "Telegraph adapter: " << checks << " checks passed\n"; return 0;
     } catch (const std::exception& error) {
         std::cerr << "Telegraph adapter after " << checks << " checks: " << error.what() << '\n'; return 1;

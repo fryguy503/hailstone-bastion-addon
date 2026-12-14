@@ -35,7 +35,7 @@ struct Host {
     HailstoneUiFn flags_function=nullptr;void* flags_user=nullptr;
     bool accept_stock_function=true;
     bool directory_available=true,server_available=true;
-    std::uint64_t context=71;
+    std::uint64_t context=71,now=1000;
     unsigned roster_reads=0,spawn_reads=0,walk_reads=0,directory_reads=0;
     std::filesystem::path path=std::filesystem::temp_directory_path()/
         ("hailstone-raidbars-"+std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
@@ -300,7 +300,9 @@ void presentation_persistence(){
           !save("RP1\nx",first)&&!save("RP1|x={}",first)&&
           !save(("RP1|"+std::string(4093,'A')).c_str(),first)&&!std::filesystem::exists(layout_a),
           "unversioned, unsafe or oversized data wrote a layout file");
-    check(save(profile_a,first)&&contents(layout_a)==profile_a&&contents(original_file)==original,
+    const auto edited=fixture.flags(true)>>4;
+    check(edited>first && !save(profile_a,first),"a legacy edit left a stale revision writable");
+    check(save(profile_a,edited)&&contents(layout_a)==profile_a&&contents(original_file)==original,
           "valid profile failed to persist independently of legacy Raid Bars settings");
     const auto saved=fixture.flags()>>4;
     check(saved>first&&fixture.call({text("presentation")}).text==profile_a&&!save("RP1|x=1",first)&&contents(layout_a)==profile_a,
@@ -358,9 +360,181 @@ void long_presentation_paths(std::size_t target_length) {
     check(reload() == "RP1|x=2", "deep Windows backup could not be used for recovery");
     check(save("RP1|x=3") && contents(io_target) == "RP1|x=3" && !std::filesystem::exists(backup),
           "recovered long Windows layout could not complete a new transaction");
+    check(adapter.command("threshold 54") && adapter.command("threshold 57"),"long Windows settings write failed");
+    reload();
+    check(fixture.call({text("state")}).fields.at("settings").fields.at("threshold").integer==57,
+          "long Windows settings path lost its data");
+    std::filesystem::remove(io_target.parent_path()/"raidbars.cfg");
     std::filesystem::remove(io_target);
 }
 #endif
+void staged_preferences() {
+    Host fixture;
+    fixture.path=fixture.cleanup_root/u8"José-測試";
+    bastion::raidbars::Adapter adapter;
+    adapter.set_host(&fixture.api);adapter.initialize();adapter.peer(true);adapter.game_state(GAMESTATE_INGAME);
+    const auto revision=[&]{return fixture.flags(true)>>4;};
+    const auto config=fixture.path/"raidbars.cfg";
+    const auto layout=fixture.path/"raidbars-layout.cfg";
+    const auto backup=fixture.path/"raidbars.cfg.previous";
+    const auto old_layout=fixture.path/"raidbars-layout.cfg.previous";
+    const auto marker=fixture.path/"raidbars.apply-pending";
+    const auto apply=[&](std::int64_t expected,const char* values,const char* profile){
+        return fixture.call({text("apply"),number(expected),text(values),text(profile)});
+    };
+    const auto settings=[&]{return fixture.call({text("state")}).fields.at("settings").fields;};
+    const auto baseline=revision();
+    const auto committed=apply(baseline,
+        "enabled=0\ngroup_sort=0\nshow_all=0\nfilter_groups=1\nclickable=0\nclickthrough=1\n"
+        "bar_width=101\nshow_pets=1\nthreshold=41\npriority=CLR WAR","RP1|growth=left,mineFirst=1,stable=1");
+    const auto first=revision();
+    check(committed.fields.at("ok").integer && committed.fields.at("revision").integer==first &&
+          first>baseline && fixture.roster_reads==0 && fixture.walk_reads==0,"batch sampled gameplay or lost revision");
+    const auto original=contents(config),profile=contents(layout);
+    check(original.find("bar_width=101\n")!=original.npos && original.find("priority=CLR WAR\n")!=original.npos &&
+          profile=="RP1|growth=left,mineFirst=1,stable=1","batch did not commit both files");
+    check(!apply(baseline,"threshold=12","").fields.at("ok").integer &&
+          !apply(first,"threshold=42\nthreshold=99","").fields.at("ok").integer &&
+          !apply(first,"threshold=42\nbad=1","").fields.at("ok").integer &&
+          !apply(first,"threshold=42","wrong").fields.at("ok").integer &&
+          !apply(first,"threshold=101","").fields.at("ok").integer &&
+          revision()==first && contents(config)==original && contents(layout)==profile,
+          "invalid, duplicate or stale edits partially committed");
+    std::filesystem::create_directory(old_layout);
+    check(!apply(first,"threshold=79","RP1|new=1").fields.at("ok").integer && revision()==first &&
+          settings().at("threshold").integer==41 && contents(config)==original && contents(layout)==profile,
+          "a blocked second file changed the active settings or the saved draft");
+    std::filesystem::remove(old_layout);
+    const auto reload=[&]{
+        adapter.game_state(GAMESTATE_CHARSELECT);adapter.game_state(GAMESTATE_INGAME);
+        return settings();
+    };
+    // A simulated process interruption after the first of two file replacements.
+    std::ofstream(backup)<<original;
+    std::ofstream(old_layout)<<profile;
+    std::ofstream(marker)<<"R111";
+    std::ofstream(config)<<"threshold=57\n";
+    check(reload().at("threshold").integer==41 && !std::filesystem::exists(marker) &&
+          contents(config)==original && contents(layout)==profile,"paired crash recovery kept a mixed profile");
+    std::filesystem::remove(config);
+    check(reload().at("threshold").integer==41 && contents(config)==original,"missing primary ignored its backup");
+    std::ofstream(config)<<"threshold=bad\n";
+    check(reload().at("threshold").integer==41 && contents(config)==original,"malformed primary ignored its backup");
+    const auto before=settings();
+    const auto saved_revision=revision();
+    for (const auto* command : {"manage on","set manage 1"}) {
+        check(adapter.command(command),"temporary management command refused");
+        const auto during=fixture.call({text("state")});
+        const auto& live=during.fields.at("settings").fields;
+        check(live.at("enabled").integer && live.at("group_sort").integer && live.at("show_all").integer &&
+              live.at("clickable").integer && !live.at("clickthrough").integer && !live.at("filter_groups").integer &&
+              !during.fields.at("preferences").fields.at("enabled").integer,"management overrides were not temporary");
+        check(fixture.call({text("set"),text("manage"),number(0)}).fields.at("ok").integer,
+              "UI management disable failed");
+        const auto after=settings();
+        for (const auto& [key,value] : before)
+            check(after.at(key).integer==value.integer && after.at(key).text==value.text,"management altered preferences");
+        check(contents(config)==original && revision()==saved_revision,"temporary management changed the saved profile");
+    }
+    check(adapter.command("manage toggle") && revision()==saved_revision,"manage toggle changed the saved revision");
+    fixture.player.in_raid=0;
+    check((fixture.flags()&6)==0,"left raid retained temporary overlay");
+    fixture.player.in_raid=1;
+    check(!settings().at("manage").integer && revision()==saved_revision,"rapid rejoin inherited management");
+    check(adapter.command("manage on"),"could not start management before zoning");
+    adapter.begin_zone();
+    check(!fixture.call({text("set"),text("threshold"),number(78)}).fields.at("ok").integer,
+          "a stale player authorized a write during zoning");
+    adapter.game_state(GAMESTATE_INGAME);
+    check(!settings().at("manage").integer && !settings().at("enabled").integer && contents(config)==original,
+          "temporary management crossed a zone change");
+    const auto changed=fixture.call({text("apply"),number(revision()),text("threshold=63\n")});
+    check(changed.fields.at("ok").integer && contents(layout)==profile && reload().at("threshold").integer==63,
+          "settings-only apply changed the presentation or failed to persist");
+    check(apply(revision(),"","").fields.at("ok").integer && contents(layout).empty() &&
+          reload().at("threshold").integer==63,"explicit layout reset touched gameplay settings");
+    const auto stale=revision();
+    fixture.path=fixture.cleanup_root/"different-character";++fixture.context;
+    check(!apply(stale,"threshold=80","RP1|other=1").fields.at("ok").integer &&
+          !std::filesystem::exists(fixture.path/"raidbars.cfg"),"batch crossed character revision");
+}
+
+void observations_and_pet_targets() {
+    Host f;
+    f.api.monotonic_ms=[](void* h){return static_cast<Host*>(h)->now;};
+    bastion::raidbars::Adapter adapter;
+    adapter.set_host(&f.api);adapter.initialize();adapter.peer(true);adapter.game_state(GAMESTATE_INGAME);
+    auto& self=f.members[0];
+    self.flags|=HS_BULK_RAID_ME;self.pctHPs=85;self.pctMana=73;self.pctEndurance=61;
+    f.actors.at(1).observation_flags=0;
+    const auto observed=f.call({text("state")}).fields.at("rows").array;
+    const auto& stats=observed.at(0).fields;
+    check(stats.at("self").integer && stats.at("health_known").integer && stats.at("mana_known").integer &&
+          stats.at("endurance_known").integer && stats.at("health").integer==85 && stats.at("mana").integer==73 &&
+          stats.at("endurance").integer==61,"confirmed self pools were lost to generic unknown vitals");
+    self.pctHPs=0;self.pctMana=-1;self.pctEndurance=101;
+    const auto updated=f.call({text("state")}).fields.at("rows").array.at(0).fields;
+    check(updated.at("health_known").integer && !updated.at("health").integer &&
+          !updated.at("mana_known").integer && !updated.at("endurance_known").integer,
+          "known zero or unavailable self pools were misclassified");
+    const auto pet=[&](std::uint32_t id) {
+        HailstoneSpawn actor{};actor.size=sizeof(actor);actor.id=id;actor.incarnation=id*10;
+        actor.owner_id=2;actor.is_npc=1;
+        std::memcpy(actor.name,"Pet",4);
+        f.actors[id]=actor;
+    };
+    pet(4);f.actors.at(4).is_mercenary=1;
+    pet(5);pet(8);
+    f.members[1].petSpawnID=8;
+    check(adapter.command("pets on") && adapter.command("combine on"),"could not enable pets");
+    const auto display=f.call({text("state")});
+    const auto pets=[](const Node& state) {
+        for (const auto& row:state.fields.at("rows").array)
+            if (row.fields.at("spawn_id").integer==2) return row.fields.at("pets").array;
+        throw std::runtime_error("missing owner");
+    };
+    const auto shown=pets(display);
+    check(shown.size()==2 && shown[0].fields.at("spawn_id").integer==8 && shown[1].fields.at("spawn_id").integer==5,
+          "an incidental actor displaced the primary pet or hid an additional pet");
+    const auto token=display.fields.at("display_revision").integer;
+    f.walk_reads=0;
+    for (unsigned i=0;i<100;++i)
+        check(f.call({text("state"),number(token),boolean(true)}).kind==HAILSTONE_BOOL,"stable roster changed");
+    check(!f.walk_reads,"unchanged roster repeated a full spawn walk");
+    pet(9);f.now+=500;
+    check(pets(f.call({text("state")})).size()==3 && f.walk_reads,"bounded reconciliation missed a new pet");
+    pet(10);adapter.invalidate_pets();
+    check(pets(f.call({text("state")})).size()==4,"spawn event did not refresh secondary pets");
+    f.actors.at(5).owner_id=1;f.actors.erase(9);
+    check(pets(f.call({text("state")})).size()==2,"despawned or transferred pet survived a fresh read");
+    const auto rev=display.fields.at("roster_revision").text;
+    const auto click=[&](const char* intent) {
+        return f.call({text("select"),text(rev.c_str()),number(2),text("20"),text(intent),number(8),text("80")})
+            .fields.at("ok").integer;
+    };
+    f.player.target_id=2;
+    check(click("target") && f.selected_id==2,"explicit owner target cycled to a pet");
+    check(click("cycle") && f.selected_id==8,"unchanged owner cycle failed");
+    f.player.target_id=2;f.actors.at(8).incarnation=81;
+    const auto count=f.selected;
+    check(!click("cycle") && f.selected==count,"old click selected a reincarnated pet");
+    pet(11);f.actors.erase(8);f.members[1].petSpawnID=11;
+    check(!click("cycle") && f.selected==count && click("target") && f.selected_id==2,
+          "pet replacement redirected an explicit or stale owner click");
+    f.actors.erase(11);
+    f.members[2].petSpawnID=12; // An unavailable owner's hint must not force a walk either.
+    adapter.invalidate_pets();
+    const auto remaining=pets(f.call({text("state")}));
+    check(remaining.size()==1 && remaining.front().fields.at("spawn_id").integer==10,
+          "stale primary stayed visible or displaced a valid secondary");
+    f.walk_reads=0;
+    for (unsigned i=0;i<20;++i) f.call({text("state")});
+    check(!f.walk_reads,"a stale focused pet forced a full walk on every sample");
+    pet(11);
+    check(pets(f.call({text("state")})).size()==2 && !f.walk_reads,
+          "focused pet did not recover through direct identity checks");
+}
+
 void manager_requests(){
     Host fixture;bastion::raidbars::Adapter adapter;
     adapter.set_host(&fixture.api);adapter.initialize();adapter.peer(true);adapter.game_state(GAMESTATE_INGAME);
@@ -407,8 +581,9 @@ void manager_requests(){
     std::fill(std::begin(fixture.members[2].name),std::end(fixture.members[2].name),'\0');
     std::memcpy(fixture.members[2].name,"ReLaYn",7);
     state=fixture.call({text("state")});
-    check(state.fields.at("rows").array.empty()&&state.fields.at("roster_members").array.size()==3,
-          "overlay filters removed delegation targets from the full roster");
+    check(state.fields.at("rows").array.size()==3 && state.fields.at("roster_members").array.size()==3 &&
+          state.fields.at("preferences").fields.at("group_sort").integer==0,
+          "gameplay filters removed delegation targets during temporary management");
     check(request("review_add","relayn").fields.at("ok").integer==1&&
           request("confirm_add","ReLaYn").fields.at("ok").integer==1&&fixture.commands.back()=="/say #raidmanager add ReLaYn",
           "filtered off-zone member could not be explicitly delegated with preserved case");
@@ -424,10 +599,13 @@ void manager_requests(){
     request("review_add","ReLaYn");adapter.begin_zone();
     check(request("confirm_add","ReLaYn").fields.at("ok").integer==0&&fixture.commands.size()==sent,
           "zoning retained a delegation review");
+    adapter.game_state(GAMESTATE_INGAME);
+    check(adapter.command("manage on"),"management did not resume after zoning");
     request("review_add","ReLaYn");fixture.active=false;
     check(request("list").fields.at("ok").integer==0&&review().fields.at("active").integer==0&&fixture.commands.size()==sent,
           "leaving the raid retained delegation or sent a list request");
     fixture.active=true;fixture.members[0].flags=0;
+    check(adapter.command("manage on"),"management did not resume after joining another raid");
     check(request("list").fields.at("ok").integer==1,
           "an unreliable client leader flag replaced the actual server permission check");
     sent=fixture.commands.size();request("review_remove","ReLaYn");
@@ -577,7 +755,7 @@ int main(){try{
           "an extended record or health update unnecessarily changed the roster identity");
     adapter.pulse();check(fixture.selected==0,"pulse selected a raid actor");
     check(fixture.call({text("select"),text(revision.c_str()),number(2),text("20")}).fields["ok"].integer==1&&fixture.selected==1,"current explicit selection failed");
-    HailstoneSpawn pet{};pet.size=sizeof(pet);pet.id=8;pet.owner_id=2;pet.incarnation=80;pet.hp_percent=75;pet.observation_flags=HAILSTONE_SPAWN_HP_KNOWN;std::memcpy(pet.name,"Companion",10);fixture.actors.emplace(8,pet);
+    HailstoneSpawn pet{};pet.size=sizeof(pet);pet.id=8;pet.owner_id=2;pet.incarnation=80;pet.is_npc=1;pet.hp_percent=75;pet.observation_flags=HAILSTONE_SPAWN_HP_KNOWN;std::memcpy(pet.name,"Companion",10);fixture.actors.emplace(8,pet);
     check(adapter.command("pets on")&&adapter.command("combine on"),"legacy pet commands failed");
     check(fixture.call({text("select"),text(revision.c_str()),number(2),text("20")}).fields["ok"].integer==1&&fixture.selected_id==8,"repeated owner click did not toggle to pet");
     check(adapter.command("combine off"),"separate pet command failed");
@@ -615,12 +793,13 @@ int main(){try{
     check(persisted.fields.at("rows").integer==6&&persisted.fields.at("right").integer==800&&persisted.fields.at("always").integer==3,"settings command changed wrong values");
     check(!adapter.command("position 40 60 20 80")&&!adapter.command("grid 6 0"),"invalid compound layout admitted");
     check(fixture.call({text("state")}).fields["settings"].fields["right"].integer==800,"invalid command partially changed settings");
-    adapter.shutdown();adapter.initialize();adapter.peer(false);adapter.peer(true);
+    adapter.shutdown();adapter.initialize();adapter.peer(false);adapter.peer(true);adapter.game_state(GAMESTATE_INGAME);
     const auto reloaded=fixture.call({text("state")}).fields["settings"];
     check(reloaded.fields.at("threshold").integer==45&&reloaded.fields.at("hide_group").integer==1,"character preferences did not reload");
     adapter.peer(false);check(fixture.call({text("state")}).fields["available"].integer==0,"peer retirement retained roster admission");
     adapter.shutdown();manager_requests();stock_manager_requests();status_polling();display_polling();
     vital_deltas();presentation_persistence();settings_directory_lifetime();
+    staged_preferences();observations_and_pet_targets();
 #ifdef _WIN32
     long_presentation_paths(255);
     long_presentation_paths(263);

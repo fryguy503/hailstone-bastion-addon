@@ -1,7 +1,10 @@
 // SPDX-License-Identifier: MIT
 #include "tradeskill_plans.h"
+#include "preference_files.h"
 
+#include <algorithm>
 #include <array>
+#include <charconv>
 #include <fstream>
 #include <random>
 #include <system_error>
@@ -39,6 +42,24 @@ std::int64_t number(const Json &object, const char *key) {
 }
 
 bool flag(const Json &object, const char *key) { return field(object, key) == true; }
+
+std::uint64_t revision_of(const Json &record, const char *key) {
+    const auto value = text(record, key);
+    std::uint64_t revision = 0;
+    const auto end = value.data() + value.size();
+    const auto parsed = std::from_chars(value.data(), end, revision);
+    return parsed.ec == std::errc{} && parsed.ptr == end ? revision : 0;
+}
+
+Json pending_body(const std::filesystem::path &path) {
+    std::error_code error;
+    const auto size = std::filesystem::file_size(path, error);
+    if (error || size == 0 || size > kMaxBody) return {};
+    std::string bytes(static_cast<std::size_t>(size), '\0');
+    std::ifstream input(path, std::ios::binary);
+    if (!input.read(bytes.data(), static_cast<std::streamsize>(bytes.size())) || input.peek() != EOF) return {};
+    return Json::parse(bytes, nullptr, false);
+}
 
 bool identifier(std::string_view value) {
     return !value.empty() && value.size() <= 80 && std::ranges::all_of(value, [](unsigned char c) {
@@ -205,6 +226,7 @@ void Adapter::reset_context() {
     sent_at_ = 0;
     list_page_ = 1;
     deferred_.reset();
+    submitted_.reset();
     reply_ = {};
     scope_.clear();
     message_.clear();
@@ -330,7 +352,7 @@ std::filesystem::path Adapter::outbox_path() const {
     const auto length = host_->character_config_dir(host_->host, path.data(), path.size());
     if (length <= 0 || static_cast<std::size_t>(length) >= path.size() || !path.front()) return {};
     const std::u8string_view utf8(reinterpret_cast<const char8_t *>(path.data()), static_cast<std::size_t>(length));
-    return std::filesystem::path(utf8) / ("tradeskill-pending-" + scope_ + ".json");
+    return settings_directory(std::filesystem::path(utf8)) / ("tradeskill-pending-" + scope_ + ".json");
 }
 
 bool Adapter::queued() const {
@@ -351,15 +373,15 @@ bool Adapter::retry() {
     if (!synchronize() || !connected_ || busy()) return false;
     const auto path = outbox_path();
     if (path.empty()) return false;
-    std::error_code error;
-    const auto size = std::filesystem::file_size(path, error);
-    if (error || size == 0 || size > kMaxBody) return false;
-    std::string bytes(static_cast<std::size_t>(size), '\0');
-    std::ifstream input(path, std::ios::binary);
-    if (!input.read(bytes.data(), static_cast<std::streamsize>(bytes.size()))) return false;
-    auto body = Json::parse(bytes, nullptr, false);
+    const auto body = pending_body(path);
     const auto action = text(body, "action");
-    return (action == "put" || action == "create") && send(Request::Write, body);
+    if ((action != "put" && action != "create") || !identifier(text(body, "id"))) {
+        message_ = "The local edit could not be read. Check the saved file before discarding it.";
+        revision_ = services::token();
+        return false;
+    }
+    submitted_ = Submitted{scope_, path, body};
+    return send(Request::Write, body);
 }
 
 bool Adapter::write(const Json &body) {
@@ -386,7 +408,43 @@ bool Adapter::write(const Json &body) {
         revision_ = services::token();
         return false;
     }
+    submitted_ = Submitted{scope_, path, body};
     return send(Request::Write, body);
+}
+
+bool Adapter::matches_write(const Json &record) const {
+    if (!submitted_ || submitted_->scope != scope_) return false;
+    const auto &body = submitted_->body;
+    const auto &plan = field(record, "plan");
+    const auto id = text(body, "id");
+    const bool update = text(body, "action") == "put";
+    const auto &expected = update ? field(body, "plan") : body;
+    const auto base = update ? revision_of(body, "baseRevision") : 0;
+    if (!identifier(id) || id != text(plan, "id") || (update && (!base || text(expected, "id") != id)) ||
+        revision_of(record, "revision") <= base || !field(record, "archived").is_boolean() ||
+        flag(record, "archived") != flag(body, "archived")) return false;
+    for (const char *key : {"recipeId", "quantity"}) {
+        if (number(expected, key) <= 0 || number(expected, key) != number(plan, key)) return false;
+    }
+    if (expected.contains("targetItemKey") && plan.contains("targetItemKey") &&
+        field(expected, "targetItemKey") != field(plan, "targetItemKey")) return false;
+    if (update) {
+        // A higher revision alone cannot confirm a checklist or inventory
+        // edit. Ignore server ordering and omitted empty collections.
+        for (const char *key : {"inventory", "choices"}) {
+            const auto &before = field(expected, key), &after = field(plan, key);
+            if (before != after && (!before.empty() || !after.empty())) return false;
+        }
+        const auto &before = rows(expected, "completed"), &after = rows(plan, "completed");
+        if (before != after) {
+            if (before.size() != after.size()) return false;
+            auto submitted = before, saved = after;
+            std::sort(submitted.begin(), submitted.end());
+            std::sort(saved.begin(), saved.end());
+            if (submitted != saved) return false;
+        }
+    }
+    return true;
 }
 
 bool Adapter::packet(std::uint16_t opcode, const void *data, std::size_t size) {
@@ -426,26 +484,50 @@ void Adapter::set_record(Json record, bool keep_selection) {
     if (!keep_selection || text(field(record_, "plan"), "id") == id) record_ = std::move(record);
 }
 
+void Adapter::disconnect(std::string message) {
+    connected_ = catalog_more_ = retry_after_list_ = list_more_ = load_pinned_ = false;
+    plans_ = catalog_ = Json::array();
+    record_ = preview_ = pinned_record_ = nullptr;
+    message_ = std::move(message);
+}
+
 void Adapter::receive(Request request, std::uint16_t status, Json body) {
+    const auto owner = text(body, "scope");
     auto message = text(body, "message");
     if (message.empty()) message = text(body, "error");
+    if (status == 403) return disconnect("Account access denied. Check your linked Bastion account, then reconnect.");
+    if (status == 503) return disconnect("Tradeskill Plans is temporarily unavailable. Reconnect when the service returns.");
+    if (request == Request::Write && (status == 409 || (status >= 200 && status < 300)) &&
+        (!submitted_ || !identifier(owner) || owner != submitted_->scope || owner != scope_)) {
+        return disconnect("Could not verify the account for this save. The local edit was kept. Reconnect to retry.");
+    }
     if (status == 409) {
-        if (field(body, "record").is_object()) set_record(std::move(body["record"]), true);
-        message_ = "This plan changed elsewhere. The current plan has been loaded and your attempted edit is still queued locally.";
+        const auto &record = field(body, "record");
+        if (request == Request::Write && submitted_ && text(field(record, "plan"), "id") == text(submitted_->body, "id") &&
+            revision_of(record, "revision")) set_record(std::move(body["record"]), true);
+        message_ = "This plan changed elsewhere. Your attempted edit is still queued locally.";
         return;
     }
     if (status < 200 || status >= 300 || !body.is_object()) {
-        if (status == 403 || status == 503) connected_ = false;
         message_ = !message.empty() ? std::move(message) : "Bastion could not load the requested plan data.";
         return;
     }
+    if (request == Request::Write && !matches_write(field(body, "record"))) {
+        message_ = "Bastion did not confirm the submitted plan and revision. Your edit is still queued locally.";
+        return;
+    }
+    if ((request == Request::List && (!identifier(owner) || !field(body, "plans").is_array())) ||
+        (request != Request::List && !owner.empty() && owner != scope_)) {
+        return disconnect("The planner account could not be verified. Reconnect to reload your plans.");
+    }
     connected_ = true;
-    if (const auto scope = text(body, "scope"); identifier(scope) && scope != scope_) {
+    if (request == Request::List && owner != scope_) {
         if (!scope_.empty()) {
             plans_ = catalog_ = Json::array();
             record_ = preview_ = pinned_record_ = nullptr;
         }
-        scope_ = scope;
+        submitted_.reset();
+        scope_ = owner;
         if (scope_ != pinned_scope_) {
             pinned_id_.clear();
             pinned_scope_.clear();
@@ -469,7 +551,13 @@ void Adapter::receive(Request request, std::uint16_t status, Json body) {
             (request == Request::Write && id == pinned_id_));
         if (request == Request::Write) {
             preview_ = nullptr;
-            message_ = clear_write() ? "Saved to your Bastion account." : "Saved to Bastion. The local retry copy could not be removed.";
+            // A different edit may occupy this account's file by the time the reply arrives.
+            const auto path = outbox_path();
+            const bool same = submitted_ && submitted_->file == path && pending_body(path) == submitted_->body;
+            std::error_code error;
+            const bool cleared = same && std::filesystem::remove(path, error);
+            submitted_.reset();
+            message_ = cleared ? "Saved to your Bastion account." : "Saved to Bastion. The local retry copy was kept for review.";
         }
     }
 }
@@ -525,7 +613,7 @@ bool Adapter::update(const HailstoneArgs *args) {
 
 void Adapter::publish(const Output &out) const {
     out.boolean("available", connected_);
-    out.boolean("fresh", connected_ && !busy());
+    out.boolean("fresh", connected_ && !busy() && !list_more_ && !load_pinned_);
     out.boolean("pending", busy());
     out.boolean("queued", queued());
     out.boolean("catalog_more", catalog_more_);
@@ -640,7 +728,7 @@ int Adapter::call(const HailstoneArgs *args, HailstoneOut *result) {
             accepted = true;
         } else if (*action == "retry") {
             accepted = retry();
-        } else if (*action == "discard_pending" && !busy()) {
+        } else if (*action == "discard_pending" && !busy() && connected_) {
             accepted = clear_write();
             if (accepted) {
                 message_ = "The pending local edit was discarded.";

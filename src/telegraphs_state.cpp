@@ -234,19 +234,28 @@ void Session::pulse(std::uint32_t now, WireSender& sender) {
 }
 
 RenderFrame Session::prepare_frame(std::uint32_t now) {
-    expire(now);
     RenderFrame frame;
+    prepare_frame(now, frame);
+    return frame;
+}
+
+void Session::prepare_frame(std::uint32_t now, RenderFrame& frame) {
+    expire(now);
+    frame.markers.clear();
+    frame.frame = 0;
     frame.epoch = epoch_;
-    if (!ready()) return frame;
+    if (!ready()) return;
     frame.frame = ++frame_serial_;
     auto& issued = issued_[frame_cursor_++ % issued_.size()];
     issued.id = frame.frame; issued.epoch = epoch_; issued.markers.clear();
+    frame.markers.reserve(live_.size());
+    issued.markers.reserve(live_.size());
+    // Iterating live_ in ID order keeps the issued proof index sorted.
     for (const auto& [id, entry] : live_) {
         (void)id;
         if (!reached(now, entry.marker.local_start)) continue;
         frame.markers.push_back(entry.marker); issued.markers.push_back(entry.marker.tag);
     }
-    return frame;
 }
 
 std::vector<RenderMarker> Session::required_warnings(std::uint32_t now) const {
@@ -272,11 +281,15 @@ bool Session::rendered(const RenderReceipt& receipt, std::uint32_t now) {
     });
     if (issued == issued_.end()) return false;
     for (const auto& marker : receipt.markers) {
-        if (!marker.complete_geometry || !current(marker.tag, now, true) ||
-            std::find(issued->markers.begin(), issued->markers.end(), marker.tag) == issued->markers.end()) continue;
-        auto& entry = live_.at(marker.tag.id);
+        const auto found = live_.find(marker.tag.id);
+        if (!marker.complete_geometry || found == live_.end() || found->second.acknowledged ||
+            !current(marker.tag, now, true)) continue;
+        const auto& entry = found->second;
         if (!(entry.marker.packet.flags & RequiredDisplay) || !marker.tag.generation || !marker.tag.id || !marker.tag.revision ||
-            ((entry.marker.packet.flags & ClampToTerrain) && !marker.terrain_conformed) || entry.acknowledged) continue;
+            ((entry.marker.packet.flags & ClampToTerrain) && !marker.terrain_conformed)) continue;
+        const auto tag = std::lower_bound(issued->markers.begin(), issued->markers.end(), marker.tag.id,
+            [](const RenderTag& candidate, std::uint32_t id) { return candidate.id < id; });
+        if (tag == issued->markers.end() || *tag != marker.tag) continue;
         if (std::none_of(acknowledgements_.begin(), acknowledgements_.end(), [&](const PendingAck& ack) {
             return ack.tag == marker.tag;
         }) && acknowledgements_.size() < kMaximumActive) acknowledgements_.push_back({marker.tag, now});

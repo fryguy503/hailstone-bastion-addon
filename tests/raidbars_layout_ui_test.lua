@@ -114,6 +114,25 @@ for _,pack in ipairs({"modern","gamepad"}) do
  ui.GetCursorScreenPos=function()return 20,-1450*expectedScale end
  h.frame("Bastion Raid Bars")
  check(#h.bars>0 and #h.bars<40 and h.texts["Raider72"],"Scrolling did not bring the last raider into view")
+  local profiles=dofile("lib/raidbar_profiles.lua")
+  local overlay=dofile("lib/raidbar_overlay.lua")
+  local healer=profiles.decode("RP1|l=0|p=healer|v=all,raid,show|o=healer,growth:up,mineFirst:1,stable:1")
+  local appearance=profiles.preset(profiles.decode(profiles.encode(healer)),72)
+  snapshot.local_group,roster[8].health=2,1
+  local cards=overlay.cards(snapshot,appearance)
+  check(appearance.growth=="up" and cards[1].group==2 and cards[1].rows[1]==roster[7],
+   "Profile round trip lost upward growth, own group first or stable healer ordering")
+  local party=dofile("lib/raidbar_party.lua")
+  local invite,owned,baseCalls,claims=false,true,0,0
+  hs.UI.windows={Shown=function()claims=claims+1 end,ChildShown=function()return invite end}
+  ui.base_window=function()baseCalls=baseCalls+1 end
+  ui.WindowUp=function(name,age)return owned and name=="Hosted raid" and age==0 end
+  check(party.register("Party test"),"Party fallback did not register")
+  party.update(true,"Hosted raid")
+  h.frame("Party test")
+  invite=true;h.frame("Party test")
+  invite=false;owned=false;h.frame("Party test")
+  check(claims==1 and baseCalls==2,"Party suppression ignored hosted owner, invite or missing HUD")
  h.restore()
 end
 
@@ -128,10 +147,13 @@ if unitFrameFile and loadfile(unitFrameFile) then
   background=80,columns=6,rows=12}}
  local chosen,opened,delta,revision,settings=0,0,nil,1,{}
  local classTint,classReads=.31,0
- local plugin={raidbar_flags=function()return (1<<4)|7 end,raidbars=function(op,previous,spawn,incarnation)
-  if op=="presentation" then return "RP1|l=0|p=super|v=all,raid,show" end
+ local profileRevision,blob=1,"RP1|l=0|p=super|v=all,raid,show"
+ local writes={}
+ local plugin={raidbar_flags=function()return (profileRevision<<4)|7 end,raidbars=function(op,previous,spawn,incarnation)
+  if op=="presentation" then return blob end
   if op=="state" then return previous==0 and snapshot or delta or false end
   if op=="select" and previous=="7" and spawn==17 and incarnation=="3" then chosen=chosen+1;return {ok=1} end
+  if op=="set" then snapshot.settings[previous]=spawn;writes[#writes+1]={previous,spawn};return {ok=1} end
   error("Unexpected managed raid operation "..op)
  end}
  local h=Host.new(root,"modern",check,plugin)
@@ -142,8 +164,8 @@ if unitFrameFile and loadfile(unitFrameFile) then
   Text=function(_,_,value,color)h.texts[value]=true;textRed[value]=color and color[1] end,
   TextSize=function(value)return #value*7,14 end,
   Fit=function(value)return value end,
-  Bar=function(_,x,y,right,bottom,_,fraction,color)
-   h.bars[#h.bars+1]={value=fraction,width=right-x,height=bottom-y,red=color[1]}
+  Bar=function(id,x,y,right,bottom,_,fraction,color)
+   h.bars[#h.bars+1]={id=id,value=fraction,width=right-x,height=bottom-y,red=color[1]}
   end}
  local loaded=assert(loadfile(unitFrameFile,"t",setmetatable({modern={},dofile=function(path)
   check(path=="lib/theme.lua","Unexpected core renderer dependency")
@@ -215,16 +237,16 @@ if unitFrameFile and loadfile(unitFrameFile) then
  snapshot.rows[2]={name="Cleric",class_id=2,group=2,spawn_id=18,incarnation="1",health=90,health_known=1}
  snapshot.rows[3]={name="Wizard",class_id=12,group=3,spawn_id=19,incarnation="1",health=45,health_known=1}
  settings={attach="Party",anchor="Bottom left",match=true,width=860}
- local partyWidth,windowWidth=210
+ local partyWidth,windowWidth,windowHeight=210
  ui.WindowFlags.HorizontalScrollbar=2048
  ui.managed_frame_rect=function(id)
   check(id=="Party","Raid did not read the selected Party attachment")
   return 35,100,partyWidth,60
  end
  local size=ui.SetNextWindowSize
- ui.SetNextWindowSize=function(w,...)
-  windowWidth=w
-  size(w,...)
+ ui.SetNextWindowSize=function(w,hh,...)
+  windowWidth,windowHeight=w,hh
+  size(w,hh,...)
  end
  cards={}
  h.frame("Bastion Raid Bars")
@@ -251,6 +273,257 @@ if unitFrameFile and loadfile(unitFrameFile) then
  h.load("raidbars.lua")
  h.frame("Bastion Raid Bars")
  check(h.bars[1].red==.45 and h.bars[2].red==.42,"Raid did not use the stock role palette without the class color API")
+
+ local overlay="Bastion raid bars###bastionraidbars"
+ local function noChrome()
+  local flags=h.windowFlags[overlay]
+  local required=ui.WindowFlags.NoTitleBar|ui.WindowFlags.NoBackground|ui.WindowFlags.NoResize|ui.WindowFlags.NoMove
+  return flags and flags&required==required and not h.texts["Raid extends beyond this area; scroll or enlarge in Edit mode."]
+ end
+ local left,top
+ ui.SetNextWindowPos=function(x,y) left,top=x,y end
+ ui.GetWindowPos=function()return left,top end
+ ui.GetWindowSize=function()return windowWidth,windowHeight end
+ ui.GetCursorScreenPos=function()return left+8,top+8 end
+ revision,profileRevision,blob,settings,delta=7,2,"RP1|l=1|v=all,raid,show",{showRoles=false},nil
+ snapshot.rows={row}
+ local old=snapshot.settings
+ old.columns,old.right,old.bottom,old.mana=1,1090,690,0
+ local function addRows(first,last)
+  for i=first,last do
+   snapshot.rows[i]={name="Raider"..i,class_id=2,group=(i-1)//6+1,spawn_id=i+100,incarnation="5",health=90,health_known=1}
+  end
+  snapshot.raid_count=last
+ end
+ addRows(2,43)
+ cards={}
+ h.frame("Bastion Raid Bars")
+ check(#h.bars==43 and h.texts.Raider43 and #cards==43 and cards[1].x<cards[7].x and windowWidth<old.right-old.left and noChrome(),
+  "An inherited one-column raid layout clipped a 43-member roster or retained its old oversized window")
+ old.group_sort,old.rows=0,72
+ revision,settings=8,{showRoles=false,sort="class"}
+ cards={}
+ h.frame("Bastion Raid Bars")
+ check(#h.bars==43 and #cards==43 and cards[1].x<cards[43].x and windowWidth<old.right-old.left and noChrome(),
+  "An inherited flat roster with 72 rows did not wrap all 43 members into the viewport")
+ local sorted={table.unpack(snapshot.rows)}
+ table.sort(sorted,function(a,b)return a.class_id==b.class_id and a.name<b.name or a.class_id<b.class_id end)
+ for i,member in ipairs(sorted) do
+  check(h.bars[i].id=="##raidactor:"..member.spawn_id..":"..member.incarnation..".health","Flat wrap changed the saved class order")
+ end
+ old.group_sort,old.rows=1,12
+ addRows(44,72)
+ revision,settings=9,{showRoles=false}
+ cards={}
+ h.frame("Bastion Raid Bars")
+ check(#h.bars==72 and h.texts.Raider72 and #cards==72 and cards[1].x<cards[7].x and windowWidth<old.right-old.left and noChrome(),
+  "A full raid did not reflow into the available viewport")
+
+ revision,profileRevision,blob=10,3,"RP1|l=0|p=strip|v=all,raid,show"
+ cards={}
+ h.frame("Bastion Raid Bars")
+ check(#h.bars<72 and #h.bars>0 and windowWidth<245 and cards[1].x==cards[2].x and noChrome()
+  and h.windowFlags[overlay]&ui.WindowFlags.HorizontalScrollbar==0,
+  "An intentional Roster Strip widened or lost access to vertical scrolling")
+ ui.GetCursorScreenPos=function()return left+8,top+8-1150 end
+ h.frame("Bastion Raid Bars")
+ check(h.texts.Raider72,"The end of a native Roster Strip could not be scrolled into view")
+ ui.GetCursorScreenPos=function()return left+8,top+8 end
+
+ revision,profileRevision,blob=11,4,"RP1|l=1|v=all,raid,show"
+ old.edit=1
+ h.buttons["##raidactor:17:3"]=true
+ h.frame("Bastion Raid Bars")
+ check(noChrome() and h.texts["Move raid frames"] and h.texts.Done and windowWidth<old.right-old.left and chosen==1,
+  "An inherited Edit setting showed a full window, hid its controls, or targeted a raid member")
+ h.buttons["##raidactor:17:3"]=nil
+ local active,mouseX,mouseY=true,100,100
+ ui.IsItemActive=function()return active end
+ ui.IsMouseDown=function()return active end
+ ui.GetMousePos=function()return mouseX,mouseY end
+ h.frame("Bastion Raid Bars")
+ active=false
+ h.frame("Bastion Raid Bars")
+ check(#writes==0,"Clicking without a drag rewrote the inherited raid position")
+ active=true
+ h.frame("Bastion Raid Bars")
+ local originalX=left
+ mouseX=130
+ h.frame("Bastion Raid Bars")
+ check(#writes==0,"Dragging saved its position before release")
+ active=false
+ h.frame("Bastion Raid Bars")
+ check(left==originalX+30 and #writes==1 and writes[1][1]=="left" and old.top==30 and old.right==1090 and old.bottom==690,
+  "The native move handle did not save only the chosen offset")
+ local moveWrites=#writes
+ h.buttons["##raid-edit-done"]=true
+ h.frame("Bastion Raid Bars")
+ check(old.edit==0 and #writes==moveWrites+1 and writes[#writes][1]=="edit","Done did not exit inherited edit mode")
+ h.buttons["##raidactor:17:3"]=true
+ h.frame("Bastion Raid Bars")
+ check(noChrome() and not h.texts.Done and chosen==2,"Leaving edited layout did not restore live targeting")
+ -- Exercise the pack-owned shell with real unit-frame rendering and synthetic mouse gestures.
+ local overlayModule=dofile("lib/raidbar_overlay.lua")
+ local managed=dofile("lib/raidbar_managed.lua")
+ local profiles=dofile("lib/raidbar_profiles.lua")
+ overlayModule.managed,overlayModule.profiles=managed,profiles
+ local moving,editing,lastItem,held,started,released,escape,arranged,menu=false,false,nil,false,false,false,false,0,false
+ local button="##raidactor:17:3"
+ local record={}
+ local bridge={raidbars=function(...)record[#record+1]={...};return {ok=1} end}
+ local config={anchor="Top right",x=-10,y=20,showRoles=false,["health.readoutPlace"]="Inside bar"}
+ local baseline=profiles.decode("RP1|l=1|v=all,raid,show")
+ local data={available=1,settings=old,rows={row},local_group=1,raid_count=1,roster_revision="20",display_revision=4}
+ old.bar_width,old.bar_height,old.manage,old.edit,old.mana,old.hide_group=110,28,0,0,0,1
+ row.health,row.health_known=100,1
+ row.pets={{name="Spirit",pet=1,spawn_id=567,incarnation="97",health=48,health_known=1}}
+ local nextOptions
+ managed.hasWindow=function()return true end
+ managed.scale=function()return 1 end
+ managed.window=function(opts,body)
+  nextOptions=opts
+  check(opts.placeX==old.left and opts.placeY==old.top,"Pack received already anchored coordinates")
+  body(0,0,opts.width,opts.height,opts.scale,editing)
+  return true,"Raid test window"
+ end
+ managed.openArrange=function()arranged=arranged+1;return true end
+  local dragCalls=0
+  managed.dragItem=function()dragCalls=dragCalls+1;return moving end
+ managed.frameMenu=function()return menu end
+ local hit=ui.InvisibleButton
+ ui.InvisibleButton=function(id,w,hgt)lastItem=id;return hit(id,w,hgt) end
+ ui.Mouse.Right=1
+ ui.Key={Escape=1}
+ ui.IsItemActive=function()return lastItem==button and held end
+ ui.IsItemClicked=function(key)return lastItem==button and (key==ui.Mouse.Left and started or key==ui.Mouse.Right and menu) end
+ ui.IsMouseDown=function()return held end
+ ui.IsMouseReleased=function()return released end
+ ui.IsKeyPressed=function()return escape end
+ ui.IsMouseDragging=function()return moving end
+ local function paint(checkState)
+  return overlayModule.draw(bridge,data,nil,function(_,key,value)
+   check(key=="edit" and value==0,"Arrange overwrote legacy bounds");old.edit=value
+  end,checkState,baseline,config)
+ end
+ local function click(modify)
+  held,started,released=true,true,false
+  paint()
+  started=false
+  if modify then modify();paint() end
+  held,released=false,true
+  h.buttons[button]=true
+  paint()
+  released,moving,escape=false,false,false
+  h.buttons[button]=nil
+ end
+ local drawn,owner=paint()
+ check(drawn and owner=="Raid test window" and nextOptions.hideParty,"Hosted HUD did not return its ownership name")
+ old.edit=1
+ paint()
+ check(arranged==1 and old.edit==0,"Managed edit did not transfer to Arrange")
+ old.clickthrough=1
+ check(not paint() and not nextOptions.hideParty,"Click-through concealed Party")
+ old.clickthrough=0
+ click(function()moving=true end)
+ click(function()escape=true end)
+ click(function()data.roster_revision="21" end)
+ click(function()h.io.shift=true end)
+ h.io.shift=false
+ click(function()editing=true end)
+ editing=false
+ check(#record==0,"A dragged, escaped, stale, changed-modifier or layout-only gesture sent an action")
+ click()
+ check(#record==1 and record[1][5]=="cycle" and record[1][6]==567 and record[1][7]=="97",
+  "Repeat-click lost the observed pet's identity")
+ h.popups["##raidmenu:Raider:17"]=true
+ h.selects["Target##raidmenu:Raider"]=true
+ paint()
+ check(#record==2 and record[2][5]=="target","Explicit owner target requested pet cycling")
+ h.popups={}
+ old.manage=1
+ h.io.ctrl=true
+ click()
+ h.io.ctrl=false
+ check(overlayModule.pending and overlayModule.message:find("Selected Raider",1,true),"Move prompt missing")
+ old.manage=0
+ paint()
+ check(not overlayModule.pending and overlayModule.message=="","Manage-off kept an old actor or prompt")
+ old.manage=1
+ h.io.ctrl=true
+ click()
+ old.manage=0
+ h.io.ctrl=false
+ overlayModule.clear()
+ data.roster_revision="22"
+ paint()
+ check(not overlayModule.pending and overlayModule.message=="","Selection crossed a raid transition")
+
+ -- Narrow cards keep the percentage clear of the right-hand ready badge.
+ local result=overlayModule.ready.results({available=1,in_raid=1,phase="active",
+   members={{name=row.name,group=1,status="ready"}}})
+ local textRight,badgeLeft
+ local textFn,rectFn=theme.Text,ui.DrawRectFilled
+ theme.Text=function(x,y,value,color,font,align)
+  if value=="100%" and align=="right" then textRight=x end
+  textFn(x,y,value,color,font,align)
+ end
+ ui.DrawRectFilled=function(x,y,r,b,red,green,blue,alpha,...)
+  if red==.055 and green==.08 and blue==.11 and alpha==.95 then badgeLeft=x end
+  rectFn(x,y,r,b,red,green,blue,alpha,...)
+ end
+ for _,width in ipairs({80,110,150}) do
+  for _,fill in ipairs({"Right to left","Left to right"}) do
+   old.bar_width=width
+   config={showRoles=false,["health.fill"]=fill,["health.readoutPlace"]="Inside bar"}
+   textRight,badgeLeft=nil,nil
+   paint(result)
+   check(textRight and badgeLeft and textRight<badgeLeft,"Ready badge covered the native health readout")
+  end
+ end
+ theme.Text,ui.DrawRectFilled=textFn,rectFn
+
+ -- Preview uses live card geometry independently of the HUD cache and input.
+ local sample={available=1,settings=old,local_group=2,rows={},raid_count=72}
+ for i=1,72 do sample.rows[i]=snapshot.rows[i] end
+ local liveLayout,layouts=loaded.LiveLayout,0
+ loaded.LiveLayout=function(...)layouts=layouts+1;return liveLayout(...) end
+ local compact=profiles.decode("RP1|l=0|p=super|v=all,raid,show")
+ local preset=profiles.preset(compact,72)
+ preset.growth,preset.mineFirst,preset.sort,preset.stable="left",true,"health",true
+ sample.rows[8].health=2
+ local function preview()
+  return overlayModule.preview(sample,compact,config,0,0,640,360,1,result)
+ end
+ h.buttons[button]=true
+  local fontScale,scaled=1,false
+  ui.SetWindowFontScale=function(n)fontScale=n;scaled=scaled or n<1 end
+  local w,hgt,hits=preview()
+  check(fontScale==1 and scaled,"Preview did not scale and restore unit-frame fonts")
+ check(w>0 and hgt>0 and #hits==73 and hits[1].row==sample.rows[7] and hits[1].x>hits[7].x,
+  "Preview lost the pet, current group first, left growth or stable healer order")
+ for _,rect in ipairs(hits) do
+  check(rect.x>=0 and rect.y>=0 and rect.x+rect.w<=641 and rect.y+rect.h<=361,"Preview exceeded its content region")
+ end
+ check(h.buttons[button] and #record==2,"Preview consumed an actor action")
+ h.buttons[button]=nil
+ local prepared=layouts
+ preview()
+ check(layouts==prepared,"Unchanged preview remeasured the roster")
+ sample.display_revision=1
+ data,baseline=sample,compact
+  dragCalls=0
+ paint()
+  check(dragCalls==1,"Idle HUD crossed the drag bridge for every actor")
+ local baselineLayouts=layouts
+ sample.changedRows,sample.changedFrom,sample.display_revision={sample.rows[8]},1,2
+ sample.rows[8].health=89
+ paint()
+ check(layouts==baselineLayouts+1,"One HP delta remeasured unrelated actors")
+ sample.changedRows,sample.changedFrom,sample.display_revision={row.pets[1]},2,3
+ row.pets[1].health=17
+ paint()
+ check(layouts==baselineLayouts+2,"One pet delta remeasured unrelated actors")
+ loaded.LiveLayout=liveLayout
  modern=previousModern
  h.restore()
 end

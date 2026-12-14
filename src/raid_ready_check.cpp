@@ -7,6 +7,14 @@
 
 namespace bastion::ready_check {
 namespace {
+std::int64_t advance(std::int64_t previous)
+{
+    // Loose UI packs can survive a DLL reload.
+    const auto now = std::chrono::duration_cast<std::chrono::microseconds>(
+        std::chrono::steady_clock::now().time_since_epoch()).count();
+    return std::max<std::int64_t>(previous + 1, now);
+}
+
 constexpr uint64_t kObserveInterval = 250;
 constexpr uint64_t kHelloInterval = 10000;
 constexpr uint64_t kInitialRaidRetry = 3000;
@@ -90,6 +98,7 @@ void Adapter::observe(bool force)
         current = Context{player.spawn_id, player.zone_id, instance, services::bounded(player.name), player.in_raid != 0};
     }
     if (current != context_) {
+        session_revision_ = advance(session_revision_);
         context_ = std::move(current);
         snapshot_.reset();
         display_.reset();
@@ -136,8 +145,16 @@ bool Adapter::packet(uint16_t opcode, const void* data, std::size_t size)
     if (snapshot_ && snapshot_->check_id == snapshot->check_id &&
         snapshot_->phase != Phase::Active && snapshot->phase == Phase::Active) return true;
 
+    if (!snapshot_ || snapshot_->check_id != snapshot->check_id || snapshot_->members != snapshot->members) {
+        members_revision_ = advance(members_revision_);
+        own_answer_ = Status::NoResponse;
+        for (const auto& member : snapshot->members)
+            if (raid::same_name(member.name, context_->name)) own_answer_ = member.status;
+        display_.reset();
+    }
+    if (!snapshot_ || snapshot_->flags != snapshot->flags || snapshot_->phase != snapshot->phase)
+        display_.reset();
     snapshot_ = std::move(snapshot);
-    display_.reset();
     received_at_ = now_;
     next_hello_ = now_ + kHelloInterval;
     return true;
@@ -212,9 +229,7 @@ int Adapter::ui(const HailstoneArgs* args, HailstoneOut* output)
         // Scope and packet changes retire this cache. Between packets, only the clock and freshness can change.
         const DisplayState state{seconds, available, in_raid};
         if (display_ != state) {
-            const auto now = std::chrono::duration_cast<std::chrono::microseconds>(
-                std::chrono::steady_clock::now().time_since_epoch()).count();
-            display_revision_ = std::max<std::int64_t>(display_revision_ + 1, now);
+            display_revision_ = advance(display_revision_);
             display_ = state;
         }
         HailstoneValue previous{};
@@ -226,9 +241,16 @@ int Adapter::ui(const HailstoneArgs* args, HailstoneOut* output)
             return 1;
         }
     }
-    Status own_answer = Status::NoResponse;
+    // Only clients that echo the member token may reuse their previous roster.
+    HailstoneValue prior{};
+    const bool reuse_members = conditional && available && in_raid && members_revision_ > 0 &&
+        host_->arg(host_->host, args, 3, &prior) && prior.kind == HAILSTONE_INT && prior.i == members_revision_;
     out.begin();
-    if (conditional) out.number("display_revision", display_revision_);
+    if (conditional) {
+        out.number("display_revision", display_revision_);
+        out.number("session_revision", session_revision_);
+        out.number("members_revision", available && in_raid ? members_revision_ : 0);
+    }
     out.number("available", available);
     out.number("in_raid", in_raid);
     out.number("can_start", available && in_raid && (snapshot_->flags & kLeader));
@@ -236,10 +258,9 @@ int Adapter::ui(const HailstoneArgs* args, HailstoneOut* output)
     out.string("phase", kPhaseNames[static_cast<uint8_t>(phase)]);
     out.identity("check_id", available ? snapshot_->check_id : 0);
     out.number("remaining_seconds", seconds);
-    out.array("members");
-    if (available && in_raid) {
-        for (const auto& member : snapshot_->members) {
-            if (raid::same_name(member.name, context_->name)) own_answer = member.status;
+    if (!reuse_members) {
+        out.array("members");
+        if (available && in_raid) for (const auto& member : snapshot_->members) {
             out.begin();
             out.string("name", member.name);
             out.number("group", member.group);
@@ -247,9 +268,10 @@ int Adapter::ui(const HailstoneArgs* args, HailstoneOut* output)
             out.string("capability", kCapabilityNames[static_cast<uint8_t>(member.capability)]);
             out.end();
         }
+        out.end();
     }
-    out.end();
-    out.string("self_status", kStatusNames[static_cast<uint8_t>(own_answer)]);
+    const auto own_status = available && in_raid ? own_answer_ : Status::NoResponse;
+    out.string("self_status", kStatusNames[static_cast<uint8_t>(own_status)]);
     out.end();
     return 1;
 }
