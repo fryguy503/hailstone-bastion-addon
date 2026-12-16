@@ -9,8 +9,8 @@ local function method(module, name, previous)
   local service = type(api) == "table" and api[module] or nil
   local current = type(service) == "table" and service[name] or nil
   if type(current) == "function" then return current end
-  local legacy = type(eq) == "table" and eq[previous] or nil
-  if type(legacy) == "function" then return legacy end
+  local flat = type(hs) == "table" and hs[previous] or nil
+  if type(flat) == "function" then return flat end
 end
 function M.Plugin(name)
   local call = method("plugins", "Get", "Plugin")

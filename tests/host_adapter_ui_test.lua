@@ -64,17 +64,17 @@ for _,pack in ipairs({"modern","gamepad"})do
   api.plugins=proxy({Get=function()return "new proxy"end})
   check(host.Plugin("bastion")=="new proxy","Adapter cached a retired canonical service proxy")
 
-  -- The companion's older eq API remains supported, including guarded proxy lookups.
+  -- Older flat hs methods work without any global alias, including through guarded proxies.
   local oldCurrent={generation=3}
   local old={Plugin=function(name)check(name=="bastion","Legacy plugin name changed");return oldCurrent end,
     ItemIcon=function(id)return "legacy icon",id end,UiAnimation=function(name)return "legacy art",name end}
-  environment={eq=proxy(old)};host=load(pack,environment)
+  environment={hs=proxy(old)};host=load(pack,environment)
   check(host.Plugin("bastion")==oldCurrent,"Legacy-only plugin lookup failed")
   image,value=host.ItemIcon(77);check(image=="legacy icon"and value==77,"Legacy item icon failed")
   image,value=host.UiAnimation("Any");check(image=="legacy art"and value=="Any","Legacy animation failed")
   oldCurrent=nil;check(host.Plugin("bastion")==nil,"Legacy plugin remained cached after unload")
   oldCurrent={generation=4};check(host.Plugin("bastion")==oldCurrent,"Legacy reload returned a stale instance")
-  environment.hs={UI={plugins={},assets={ItemIcon="unsupported",Animation=false}}}
+  old.UI={plugins={},assets={ItemIcon="unsupported",Animation=false}}
   check(host.Plugin("bastion")==oldCurrent,"Missing canonical method did not use the companion fallback")
   check(host.ItemIcon(77)=="legacy icon"and host.UiAnimation("Any")=="legacy art","Mistyped optional methods were called")
 
@@ -90,7 +90,7 @@ for _,pack in ipairs({"modern","gamepad"})do
   local current=live
   local frameEnvironment={
     ui={GetFrameCount=function()return frame end},
-    eq={Plugin=function()pluginReads=pluginReads+1;return current end},
+    hs={Plugin=function()pluginReads=pluginReads+1;return current end},
   }
   local hub,tool=load(pack,frameEnvironment),load(pack,frameEnvironment)
   local active,shown=hub.FrameVisibility(hub.FramePlugin(),"citadel")
@@ -122,4 +122,4 @@ local function contents(pack)
   local value=file:read("a");file:close();return value
 end
 check(contents("modern")==contents("gamepad"),"The host adapters differ between UI packs")
-print("Host adapter UI PASS "..checks.." checks (hs-only, proxies and legacy fallback)")
+print("Host adapter UI PASS "..checks.." checks (hs-only, proxies and flat hs fallback)")

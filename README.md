@@ -4,7 +4,7 @@ A standalone Bastion addon with native Hailstone Lua windows for Modern and Game
 Open **`/bastion`** for tools, character settings, and the searchable server command catalog.
 `/citadel` and `/cit` remain compatible aliases.
 
-Bastion 1.1.0 supports Bastion Hailstone 0.7.5-bastion.5 or newer.
+Bastion 1.1.1 supports Bastion Hailstone 0.7.5-bastion.5 or newer.
 The integrated Modern HUD and Design panel require 0.7.6-bastion.3 or a client with the same managed-frame API.
 
 Bastion uses Hailstone's server add-on services,
@@ -19,7 +19,7 @@ See [SDK compatibility](sdk/README.md).
 |---|---|
 | Enhanced Citadel follow | Manual start/stop, outside-group player following, configurable distance, movement cancellation, smooth steering/pitch, optional instant mount response. Direct follow does not route around obstacles. |
 | Citadel song twisting | Song-gem queues, one-shot interruptions, hold, resume, timing controls and the `Twist` data object. Quiet messages and non-bard use are character settings; native casting permissions still apply. |
-| Fast camp | `/fastcamp` requests a camp and accepts Bastion's eligible-zone offer. The server remains authoritative; ordinary camping retains its countdown when no offer arrives. |
+| Camping | Use `/camp` for the ordinary countdown. The public build has no fast-camp popup service. |
 | Corpse visibility | **Settings → Corpses** or `/hidecorpse` uses Hailstone's character preference. The updated client supports **Always hide**, which also hides your own corpse and corpses that appear later. |
 | Right-click merchant selling | **Off by default.** A deliberate inventory right-click while shopping sells the whole stack using Bastion's protocol. Occupied cursor, bags, unrelated slots and invalid merchant contexts retain the host's guarded behavior. |
 | Maps | **Map controls → Bastion filters** selects group members, raid names, NPCs, merchants, other players and corpses. Tracking permissions and Citadel's reduced planar NPC/corpse range apply. On compatible Hailstone clients, Find lists NPCs marked findable by Bastion and requests the server's path. Older clients keep NPC Find disabled. The latest client can also draw a guide to your current target or a selected Bazaar trader. Self, terrain, labels, pins and other-server stock preferences are preserved. Ordinary unrelated players remain unnamed. |
@@ -113,7 +113,7 @@ in tenths of a second, `/twist adjust 1` sets the long-song refresh lead in tick
 Manual `/cast`, `/stopcast`, `/stopsong` or `/melody` releases the addon scheduler; zoning requires
 an explicit resume. Citadel's current DLL disables item/AA twisting, so this port does too.
 
-Fast camp is explicit through `/fastcamp`, or optional through **Settings → Camping**.
+Only a matching Bastion-specific client and add-on build can use fast camp. On that pair, fast camp is explicit through `/fastcamp`, or optional through **Settings → Camping**.
 `/fastcamp server` and `/fastcamp desktop` preserve native camp destinations. `/fastcamp cancel`
 leaves the normal countdown running. The server decides whether fast camp is available.
 

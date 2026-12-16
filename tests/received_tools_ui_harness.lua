@@ -17,6 +17,7 @@ return function(root,pack,ui,eq,check)
   ui.WindowFlags=enum();ui.StyleVar=enum();ui.Col=enum();ui.ButtonFlags=enum();ui.TableFlags=enum()
   ui.GetIO=function()return{width=h.width,height=h.height,uiScale=h.uiScale,nav_active=true,nav_visible=true}end
   ui.GetFrameCount=function()return h.frame end
+  ui.MemoFrame=ui.GetFrameCount
   ui.GetTime=function()return 10+h.frame/60 end
   ui.StateRevision=function()return 1 end -- fixed settings throughout each test
   ui.GetSetting=function()return nil end

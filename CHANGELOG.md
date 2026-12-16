@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+## 1.1.1
+
+- Use the public Hailstone ABI 4 SDK and the 96-byte map policy with server NPC Find.
+  The public build uses normal camping. Fast-camp popups and actor guides require matching
+  Bastion-specific builds.
+- Modern and Gamepad resolve plugin, artwork and journal calls through `hs` alone.
+
 ## 1.1.0
 
 - Move, snap, lock, scale and fade raid bars with Modern's native HUD controls on supported clients.

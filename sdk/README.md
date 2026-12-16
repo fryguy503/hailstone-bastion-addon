@@ -1,14 +1,16 @@
 # Public Hailstone SDK snapshot
 
-Bastion 1.1.0 retains the MIT-licensed ABI 4 headers from Bastion Hailstone
-`79ca298c5b021e99d24d72a9ad8d511ed2daade8` (0.7.6-bastion.1).
+Bastion 1.1.1 uses the MIT-licensed ABI 4 headers from Hailstone upstream/main
+`a8600167d22c6a333ebddbc36ac01a4bdcbbbb55`.
 The LF-normalized SHA-256 digests of the updated headers are
 
-- `hailstone_plugin.h` — `2094bd1bfe089eb63e7b2900fb6e7763838dd3a8d2ea2718d794371a7914b004`
+- `hailstone_plugin.h` — `8c2144ea2fa038a42139d438ed2bf59f8c6860f89bfffeb245bac9eeed3ee997`
 - `hailstone_world_geometry.h` — `49443e17db8bfc62f339e7ab67d59cab05594ff50446e55a57f13788962cf0c5`
 
-Fast camp supports the two ABI 4 popup layouts shipped by Bastion 0.7.5-bastion.5
-and 0.7.6-bastion.1. Other table sizes leave ordinary camping available.
+The public SDK ends with `arg_node` and `get_spawn_page`. The Bastion-specific SDK used the
+same offsets for dialog callbacks. Table size cannot distinguish these layouts. The general
+release keeps ordinary camping and never calls either slot as a dialog service. A build
+using a private popup SDK must be restricted to its matching host.
 
 Use the matching SDK for production builds. The add-on requests a ceiling of
 100,000 for an identified Bastion world. Both host callbacks must be available
@@ -24,11 +26,11 @@ at configure time.
 
 Map ownership requires the extended map-policy record and a nonzero host-issued world context.
 The addon checks for a usable context before activating on a selected Bastion world.
-The provider uses the 96-byte map-policy record for server-only NPC Find. It requires the 104-byte
+The provider uses the 96-byte map-policy record for server-only NPC Find. Only builds with the optional actor-guide extension can use the 104-byte
 record to enable visual guides for the current target and selected Bazaar traders. The legacy
 88-byte record keeps NPC Find disabled and uses Bastion's marker policy.
 
-Fast camp checks the optional `get_large_dialog` and `answer_large_dialog` services in the current
+On matching private builds, fast camp checks the optional `get_large_dialog` and `answer_large_dialog` services in the current
 host-table layout. These use current popup/camp tokens. `HAILSTONE_PLAYER_CAMPING` reports
 native camping without changing the existing player-record layout. The scheduler reads
 `Spell.DurationFormula` and `Spell.DurationCap` for ordinary multi-song rotations; when those

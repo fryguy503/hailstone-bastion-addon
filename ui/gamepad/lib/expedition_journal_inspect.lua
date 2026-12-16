@@ -16,7 +16,6 @@ local function spellMethod(name, previous)
   local spells = type(api) == "table" and api.spells or nil
   local call = type(spells) == "table" and spells[name] or nil
   if type(call) ~= "function" then call = type(hs) == "table" and hs[previous] or nil end
-  if type(call) ~= "function" then call = type(eq) == "table" and eq[previous] or nil end
   if type(call) == "function" then return call end
 end
 
