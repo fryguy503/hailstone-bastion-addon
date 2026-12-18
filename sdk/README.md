@@ -2,16 +2,22 @@
 
 This tree uses the MIT-licensed ABI 4 headers from Hailstone. The snapshot matches
 `hailstone_plugin.h` at [9976dcdbd](https://github.com/projecthailstone/hailstone-client/pull/494/commits/9976dcdbd50730ed327b70ebab06234cefbbcafd)
-with the optional `HailstoneHooks::nameplate_status` tail after `aa_string`.
+with the optional `HailstoneHooks::nameplate_status` tail after `aa_string`
+and `PluginHostApi::set_addon_ucs_per_minute` after `ucs_channel`.
 The LF-normalized SHA-256 digests of the updated headers are
 
-- `hailstone_plugin.h` — `256431004491b02bcd477a94651489132e4859a829085ba026e11d028cd61f18`
+- `hailstone_plugin.h` — `2d13a1d42a6aed8395f7f7af3001505696a66df923300b1f89bb6cb8905a1e90`
 - `hailstone_world_geometry.h` — `49443e17db8bfc62f339e7ab67d59cab05594ff50446e55a57f13788962cf0c5`
 
 The nameplate hook requires read, UI, extend and packet permissions. A query for `(0, 0)`
 reports supported states in a selected Bastion zone. Actor queries return only fresh observations
 for the requested NPC and incarnation. Older hosts ignore the appended hook. Building with an
 older SDK omits this integration.
+
+The optional UCS service uses the existing `extend` permission. Bastion requests 1,000
+messages per rolling minute when it selects a supported Bastion world and withdraws the
+request on deselection or unload. Hailstone decides whether the player's settings allow it.
+An older SDK omits the request. An older host skips it through `HAILSTONE_HOST_HAS`.
 
 The public SDK includes `arg_node` and `get_spawn_page`. The Bastion-specific SDK used the
 same offsets for dialog callbacks. Table size cannot distinguish these layouts. The general

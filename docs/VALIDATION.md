@@ -1,5 +1,12 @@
 # Bastion validation
 
+## Unreleased
+
+- All 45 Windows x64 suites passed. The plugin fixture checked the optional UCS request
+  on world selection, late activation, world changes, unload and an older host table.
+  A separate build with the 1.2.0 SDK passed all 278 applicable plugin checks.
+- These tests use a simulated host. Live UCS limits and delivery remain unverified.
+
 ## 1.2.0
 
 - All 45 Windows x64 add-on suites passed. The snapshot decoder also passed the address and

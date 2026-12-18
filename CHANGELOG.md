@@ -1,5 +1,11 @@
 # Changes
 
+## Unreleased
+
+- On supported clients, Bastion requests a shared default of 1,000 add-on UCS messages per
+  rolling minute while active. Your fixed limit, **Off** or **Do not allow add-ons to override**
+  takes priority.
+
 ## 1.2.0
 
 - Bastion now supplies **Sees your invis**, **Pacified** and **Mezzed** to the built-in
