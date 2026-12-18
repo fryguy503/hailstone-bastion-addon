@@ -186,6 +186,11 @@ void peer(bool value) {
         if(HAILSTONE_HOST_HAS(host,write_chat)) host->write_chat(host->host,"Bastion needs the matching Hailstone update for server addons and maps.",0);
         if(HAILSTONE_HOST_HAS(host,log)) host->log(host->host,2,"Bastion addon requires server addon services and map policy revision/context support; features remain inactive.");
     }
+#ifdef BASTION_OPTIONAL_ADDON_UCS
+    // The host applies this shared default only when the player permits it.
+    if (selected != value && (initialized || !value) && HAILSTONE_HOST_HAS(host, set_addon_ucs_per_minute))
+        guarded([value] { host->set_addon_ucs_per_minute(host->host, value ? 1000u : 0u); });
+#endif
     selected=value;
     each_module([value]<class Module>(Module& module) {
         module.peer(value);

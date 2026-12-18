@@ -394,6 +394,45 @@ int main() { try {
     h.api.get_map_policy=policy_reader;
     const auto active = [&] { return hooks->command_line("/bastion settings")!=nullptr; };
     server={"login.bastiongame.com","Bastion - Production",true};
+#ifdef BASTION_OPTIONAL_ADDON_UCS
+    {
+        static std::vector<std::uint32_t> requests;
+        h.api.set_addon_ucs_per_minute=[](void*,std::uint32_t value) { requests.push_back(value); return 1; };
+        h.api.size=offsetof(PluginHostApi,set_addon_ucs_per_minute);
+        InitializePlugin();
+        check(active(),"an older client lost Bastion support without a UCS default service");
+        ShutdownPlugin();
+        check(requests.empty(),"Bastion called beyond the older client's host table");
+        h.api.size=sizeof(h.api);
+
+        server.already_in_zone=false;
+        InitializePlugin();
+        const auto announce_peer=[&](const char* name) {
+            Bytes world(560); text(world,36,name);
+            HailstonePacket event{0x7ceb,reinterpret_cast<std::uint8_t*>(world.data()),world.size()};
+            OnPacket(HAILSTONE_STREAM_WORLD,HAILSTONE_IN,&event);
+        };
+        announce_peer("OtherWorld");
+        h.api.get_map_policy=nullptr;
+        announce_peer("BasDev");
+        check(requests.empty(),"unrelated or unsupported world requested a UCS default");
+        h.api.get_map_policy=policy_reader;
+        announce_peer("BasDev");
+        SetGameState(GAMESTATE_INGAME);
+        check(requests==std::vector<std::uint32_t>{1000},"Bastion should request the UCS default once at selection");
+        announce_peer("OtherWorld");
+        check(requests==std::vector<std::uint32_t>{1000,0},"switching worlds left the Bastion UCS default in effect");
+        ShutdownPlugin();
+
+        requests.clear();
+        server.already_in_zone=true;
+        InitializePlugin();
+        check(requests==std::vector<std::uint32_t>{1000},"late Bastion selection missed its UCS default");
+        ShutdownPlugin();
+        check(requests==std::vector<std::uint32_t>{1000,0},"unloading did not withdraw the Bastion UCS default");
+        h.api.set_addon_ucs_per_minute=nullptr;
+    }
+#endif
     InitializePlugin();
     check(active(),"late load in the Bastion production zone did not activate");
     data.assign(560,std::byte{});text(data,36,"OtherWorld");

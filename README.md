@@ -114,6 +114,12 @@ not execute it. The server determines whether a submitted command is permitted.
 Settings are kept in Hailstone's own per-server/per-character plugin directories. Faction exports
 go into the addon's `exports` directory. Nothing writes to the player's game asset folder.
 
+On compatible clients, Bastion requests a shared **Add-on UCS** limit of 1,000 messages per
+rolling 60 seconds while active. To use it, leave **Use default** on in the login screen's
+server settings. Select **Do not allow add-ons to override** to keep the standard default
+of 3 per minute, or choose a fixed limit. A fixed value always wins, including **Off** (0).
+The request sends no messages, changes no saved settings and leaves server flood controls in effect.
+
 Song twisting uses gems 1–12 and queues of up to 31 entries. `/twist delay 33` sets the interval
 in tenths of a second, `/twist adjust 1` sets the long-song refresh lead in ticks, and
 `/twist recast 0` sets the recast adjustment in tenths. `/twist help` lists the controls.
