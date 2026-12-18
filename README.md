@@ -4,7 +4,7 @@ A standalone Bastion addon with native Hailstone Lua windows for Modern and Game
 Open **`/bastion`** for tools, character settings, and the searchable server command catalog.
 `/citadel` and `/cit` remain compatible aliases.
 
-Bastion 1.2.0 supports Bastion Hailstone 0.7.5-bastion.5 or newer.
+Bastion 1.3.0 supports Bastion Hailstone 0.7.5-bastion.5 or newer.
 The integrated Modern HUD and Design panel require 0.7.6-bastion.3 or a client with the same managed-frame API.
 
 Bastion uses Hailstone's server add-on services,
@@ -114,11 +114,13 @@ not execute it. The server determines whether a submitted command is permitted.
 Settings are kept in Hailstone's own per-server/per-character plugin directories. Faction exports
 go into the addon's `exports` directory. Nothing writes to the player's game asset folder.
 
-On compatible clients, Bastion requests a shared **Add-on UCS** limit of 1,000 messages per
+On clients with [the optional UCS service](https://github.com/projecthailstone/hailstone-client/pull/496),
+Bastion requests a shared **Add-on UCS** limit of 1,000 messages per
 rolling 60 seconds while active. To use it, leave **Use default** on in the login screen's
 server settings. Select **Do not allow add-ons to override** to keep the standard default
 of 3 per minute, or choose a fixed limit. A fixed value always wins, including **Off** (0).
 The request sends no messages, changes no saved settings and leaves server flood controls in effect.
+Clients without the service keep their existing limits.
 
 Song twisting uses gems 1–12 and queues of up to 31 entries. `/twist delay 33` sets the interval
 in tenths of a second, `/twist adjust 1` sets the long-song refresh lead in ticks, and

@@ -1,6 +1,6 @@
 # Bastion validation
 
-## Unreleased
+## 1.3.0
 
 - All 45 Windows x64 suites passed. The plugin fixture checked the optional UCS request
   on world selection, late activation, world changes, unload and an older host table.
