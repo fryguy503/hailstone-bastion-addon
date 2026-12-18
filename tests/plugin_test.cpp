@@ -10,6 +10,7 @@ extern "C" void InitializePlugin();
 extern "C" void ShutdownPlugin();
 extern "C" void SetGameState(int);
 extern "C" void OnBeginZone();
+extern "C" void OnRemoveSpawn(std::uint32_t);
 extern "C" void OnPulse();
 extern "C" int OnPacket(int,int,HailstonePacket*);
 extern "C" const HailstoneHooks* hailstone_plugin_hooks();
@@ -64,6 +65,9 @@ int main() { try {
     hailstone_plugin_set_host(&h.api);
     InitializePlugin(); SetGameState(GAMESTATE_INGAME);
     const auto* hooks=hailstone_plugin_hooks();
+#ifdef HAILSTONE_NAMEPLATE_DETECTS_INVIS
+    check(hooks && hooks->nameplate_status && !hooks->nameplate_status(0,0),"nameplate support before world selection");
+#endif
     check(hooks && hooks->map_visible && hooks->map_policy && hooks->merchant_right_click,"missing extension hooks");
     check(hooks->spell_id_limit && hooks->spell_id_limit()==0,"spell expansion before world selection");
     static std::uint32_t limit=100000;
@@ -102,6 +106,35 @@ int main() { try {
     Bytes data(560); text(data,36,"BasDev"); HailstonePacket p{}; p.opcode=0x7ceb; p.data=reinterpret_cast<std::uint8_t*>(data.data()); p.size=data.size();
     OnPacket(HAILSTONE_STREAM_WORLD,HAILSTONE_IN,&p);
     check(hooks->map_visible(&s,0)==0,"selected peer lost visibility policy");
+#ifdef HAILSTONE_NAMEPLATE_DETECTS_INVIS
+    {
+        const auto spawn_reader=h.api.get_spawn;
+        h.api.get_spawn=[](void*,std::uint32_t id,HailstoneSpawn* out) {
+            out->id=id;out->incarnation=87;out->is_npc=1;return 1;
+        };
+        h.api.caps=[](void*) {return HAILSTONE_CAP_READ|HAILSTONE_CAP_PACKETS|HAILSTONE_CAP_UI|HAILSTONE_CAP_EXTEND;};
+        const auto query=hooks->nameplate_status;
+        check(query(0,0)==(HAILSTONE_NAMEPLATE_DETECTS_INVIS|HAILSTONE_NAMEPLATE_PACIFIED|HAILSTONE_NAMEPLATE_MEZZED),
+              "selected world did not advertise all three nameplate states");
+        hailstone::ByteWriter writer;
+        writer.le<std::uint32_t>(0x4e505331);
+        writer.le<std::uint8_t>(1);writer.le<std::uint8_t>(1);writer.le<std::uint16_t>(1);
+        writer.le<std::uint32_t>(1);writer.le<std::uint16_t>(0);writer.le<std::uint16_t>(1);
+        writer.le<std::uint16_t>(42);writer.le<std::uint8_t>(3);writer.le<std::uint8_t>(0);
+        auto bytes=writer.take();
+        HailstonePacket update{0x7d1d,reinterpret_cast<std::uint8_t*>(bytes.data()),bytes.size()};
+        OnPacket(HAILSTONE_STREAM_ZONE,HAILSTONE_OUT,&update);
+        OnPacket(HAILSTONE_STREAM_WORLD,HAILSTONE_IN,&update);
+        check(!query(42,87),"accepted status from wrong stream or direction");
+        check(!OnPacket(HAILSTONE_STREAM_ZONE,HAILSTONE_IN,&update) &&
+              query(42,87)==(HAILSTONE_NAMEPLATE_PACIFIED|HAILSTONE_NAMEPLATE_MEZZED),
+              "incoming NPC effects were dropped or missing");
+        OnRemoveSpawn(42);
+        check(!query(42,87),"effect survived removal");
+        h.api.get_spawn=spawn_reader;
+        h.api.caps=nullptr;
+    }
+#endif
     check(hooks->spell_id_limit()==100000,"Bastion did not request extended spell IDs");
     zone_entry(true);
     zone_entry(false,HAILSTONE_STREAM_WORLD);

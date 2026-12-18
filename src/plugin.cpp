@@ -21,6 +21,7 @@
 #include "twist.h"
 #include "fast_camp.h"
 #include "waypoint.h"
+#include "nameplate_status.h"
 #include <algorithm>
 #include <chrono>
 #include <cstring>
@@ -57,6 +58,9 @@ bastion::integrity::Adapter integrity;
 bastion::twist::Adapter twist;
 bastion::fast_camp::Adapter fast_camp;
 bastion::Waypoint waypoint;
+#ifdef HAILSTONE_NAMEPLATE_DETECTS_INVIS
+bastion::NameplateStatus nameplates;
+#endif
 std::string description;
 std::string corpse_command;
 
@@ -156,6 +160,9 @@ template<class Module, class F> void visit(Module& module, F& operation) noexcep
 }
 template<class F> void each_module(F operation) noexcept {
     visit(waypoint,operation);
+#ifdef HAILSTONE_NAMEPLATE_DETECTS_INVIS
+    visit(nameplates,operation);
+#endif
     visit(hub,operation); visit(follow,operation); visit(raid,operation); visit(ready_check,operation);
     visit(journal,operation); visit(factions,operation); visit(expeditions,operation); visit(pets,operation);
     visit(tradeskill_plans,operation); visit(item_discovery,operation); visit(home,operation);
@@ -356,6 +363,12 @@ int packet(int stream,int direction,HailstonePacket* p) {
         waypoint.outgoing(*p);
     }
     if(!selected || stream!=HAILSTONE_STREAM_ZONE || direction!=HAILSTONE_IN) return 0;
+#ifdef HAILSTONE_NAMEPLATE_DETECTS_INVIS
+    if(p->opcode==bastion::NameplateStatus::opcode) {
+        nameplates.packet(*p);
+        return 0; // Other observers can still read this stream.
+    }
+#endif
     waypoint.incoming(*p);
     if(p->opcode==0x7d20) { kinbound.receive(p->data,p->size); return 1; }
     if(p->opcode==0x7d1f) { telegraphs.receive(p->data,p->size); return 1; }
@@ -374,6 +387,9 @@ HAILSTONE_API uint32_t hailstone_plugin_caps(void) {
 }
 HAILSTONE_API void InitializePlugin(void) noexcept { guarded([] {
     waypoint.set_host(host);
+#ifdef HAILSTONE_NAMEPLATE_DETECTS_INVIS
+    nameplates.set_host(host);
+#endif
     hub.set_host(host); follow.set_host(host); raid.set_host(host); ready_check.set_host(host); journal.set_host(host);
     tradeskill_plans.set_host(host);
     factions.set_host(host); expeditions.set_host(host); pets.set_host(host);
@@ -409,7 +425,14 @@ HAILSTONE_API void OnBeginZone(void) noexcept { guarded([] {
     });
 }); }
 HAILSTONE_API void OnAddSpawn(std::uint32_t) noexcept { raid.invalidate_pets(); }
-HAILSTONE_API void OnRemoveSpawn(std::uint32_t) noexcept { raid.invalidate_pets(); }
+HAILSTONE_API void OnRemoveSpawn(std::uint32_t id) noexcept {
+    raid.invalidate_pets();
+#ifdef HAILSTONE_NAMEPLATE_DETECTS_INVIS
+    nameplates.remove(id);
+#else
+    (void)id;
+#endif
+}
 HAILSTONE_API void OnPulse(void) noexcept { guarded([] {
     if (!initialized) return;
     bastion::services::PulseContext observations(host);
@@ -430,6 +453,13 @@ HAILSTONE_API const HailstoneHooks* hailstone_plugin_hooks(void) {
     static const auto hooks=[] {
         HailstoneHooks h{}; h.size=sizeof(h); h.command_line=command;
         h.spell_id_limit=requested_spell_limit;
+#ifdef HAILSTONE_NAMEPLATE_DETECTS_INVIS
+        h.nameplate_status=[](std::uint32_t id, std::uint64_t incarnation) {
+            std::uint32_t result = 0;
+            guarded([&] { result = nameplates.status(id, incarnation); });
+            return result;
+        };
+#endif
         h.follow_profile=[](HailstoneFollowProfile* out) { int r=0; guarded([&] { r=follow.follow_profile(out); }); return r; };
         h.mount_profile=[](HailstoneMountProfile* out) { int r=0; guarded([&] { r=follow.mount_profile(out); }); return r; };
         h.map_spawn=[](const HailstoneSpawn* s,HailstoneMapSpawn* out) { int r=0; guarded([&] { r=hub.map_spawn(s,out); }); return r; };

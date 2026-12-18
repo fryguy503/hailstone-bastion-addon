@@ -1,6 +1,9 @@
 # Changes
 
-## Unreleased
+## 1.2.0
+
+- Bastion now supplies **Sees your invis**, **Pacified** and **Mezzed** to the built-in
+  Nameplate Manager on compatible clients.
 
 ## 1.1.1
 

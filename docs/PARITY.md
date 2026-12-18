@@ -6,6 +6,12 @@ integration was reference material; the standalone addon does not link it or req
 
 ## Material gaps found and addressed
 
+- **NPC indicators** use the zone server's independent NPA1 awareness and NPS1 effect snapshots
+  on `0x7d1d`. Detection sets the eye. Engagement alone leaves it off. The effect bits indicate
+  mez and pacify independently. The add-on observes the packets, binds each NPC to its current
+  spawn incarnation, and publishes only complete generations. A new zone, a removed actor, or
+  five seconds without a refresh clears the affected observations. Hailstone owns the layout
+  and display settings.
 - **Tracking maps:** the earlier port omitted Citadel's 0.2 multiplier, used 3D rather than planar
   distance, missed merchant classes 67/68/70, and named unrelated players. This port corrects these
   differences and claims exclusive extension actor markers through a generic host policy.
@@ -113,6 +119,6 @@ Decorative cutout textures retain a mesh-footprint limitation; actor bodies are 
   timing, 72-member raids and physical controller use still need gameplay acceptance.
 - Map restrictions are consistent UI policy, not a security boundary over server-sent spawn data.
 
-Sentinel, nameplates and spell ceilings are intentionally provided elsewhere. Item Search is not
+Sentinel and nameplate rendering are provided elsewhere. Item Search is not
 included. Ordinary achievements/rewards, expedition information, tribute and target buffs reuse
 Hailstone's existing systems rather than introducing duplicate server implementations.

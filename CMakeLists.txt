@@ -39,7 +39,7 @@ add_library(bastion_core STATIC
   src/saved_expeditions_protocol.cpp src/saved_expeditions_addon.cpp
   src/pet_inventory_protocol.cpp src/pet_inventory_addon.cpp)
 target_sources(bastion_core PRIVATE src/firefell.cpp src/server_commands.cpp src/kinbound.cpp src/item_discovery.cpp src/integrity.cpp
-  src/twist.cpp src/fast_camp.cpp src/waypoint.cpp
+  src/twist.cpp src/fast_camp.cpp src/waypoint.cpp src/nameplate_status.cpp
   src/gear_score_protocol.cpp src/gear_score_state.cpp src/gear_score_addon.cpp
   src/home_city_protocol.cpp src/home_city_addon.cpp src/raid_ready_check.cpp src/expedition_journal.cpp
   src/tradeskill_plans.cpp
@@ -89,7 +89,12 @@ add_custom_command(TARGET bastion POST_BUILD COMMAND ${CMAKE_COMMAND} -E copy_di
 install(TARGETS bastion LIBRARY DESTINATION . RUNTIME DESTINATION .)
 install(DIRECTORY ui DESTINATION .)
 if(BUILD_TESTING)
-  foreach(kind IN ITEMS follow_addon raidbars raid_ready_check expedition_journal tradeskill_plans factions saved_expeditions pet_inventory citadel firefell server_commands
+  file(STRINGS "${HAILSTONE_SDK_DIR}/hailstone_plugin.h" _nameplate_status_api
+    REGEX "^#define HAILSTONE_NAMEPLATE_DETECTS_INVIS ")
+  if(_nameplate_status_api)
+    set(_nameplate_test nameplate_status)
+  endif()
+  foreach(kind IN ITEMS ${_nameplate_test} follow_addon raidbars raid_ready_check expedition_journal tradeskill_plans factions saved_expeditions pet_inventory citadel firefell server_commands
       kinbound item_discovery gear_score gear_score_addon home_city telegraphs telegraphs_geometry telegraphs_adapter integrity character_directory twist fast_camp waypoint)
     add_executable(bastion_${kind}_tests tests/${kind}_test.cpp)
     target_link_libraries(bastion_${kind}_tests PRIVATE bastion_core)

@@ -4,7 +4,7 @@ A standalone Bastion addon with native Hailstone Lua windows for Modern and Game
 Open **`/bastion`** for tools, character settings, and the searchable server command catalog.
 `/citadel` and `/cit` remain compatible aliases.
 
-Bastion 1.1.1 supports Bastion Hailstone 0.7.5-bastion.5 or newer.
+Bastion 1.2.0 supports Bastion Hailstone 0.7.5-bastion.5 or newer.
 The integrated Modern HUD and Design panel require 0.7.6-bastion.3 or a client with the same managed-frame API.
 
 Bastion uses Hailstone's server add-on services,
@@ -46,7 +46,14 @@ If you installed the add-on or updated your spell file while logged in, reconnec
 the items and spell list. If effects are still missing, check that Hailstone uses your patched
 Bastion game folder.
 
-Sentinel and nameplates are supplied separately.
+NPC status indicators require Bastion 1.2.0 or newer and a Hailstone build with the nameplate
+status hook. In Modern, enable custom nameplates, then open **EQ → UI Managers → Nameplate Manager →
+Design → Shared defaults → Indicators**. **Sees your invis** shows an eye when an NPC detects your
+current invisibility. **Pacified and Mezzed** controls both effect icons. Bastion supplies the NPC
+states and Hailstone draws the indicators. The states expire after five seconds without a complete
+server refresh. No separate nameplate add-on is required.
+
+Sentinel is supplied separately.
 No Item Search is bundled.
 
 See the [parity review](docs/PARITY.md) for gaps found, the [validation report](docs/VALIDATION.md),

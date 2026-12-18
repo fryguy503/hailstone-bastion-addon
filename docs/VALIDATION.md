@@ -1,5 +1,14 @@
 # Bastion validation
 
+## 1.2.0
+
+- All 45 Windows x64 add-on suites passed. The snapshot decoder also passed the address and
+  undefined behavior sanitizer tests on Linux.
+- A Hailstone test host with the optional status hook loaded the 1.2.0 Windows DLL. All 34
+  assertions passed with simulated server traffic. The checks covered the three indicators,
+  engagement without detection, zoning, server changes and add-on unload.
+- Live login and in-game nameplates remain unverified.
+
 ## 1.1.0
 
 - All 44 Windows x64 add-on suites passed. In isolated profiles, the add-on manager verified all
