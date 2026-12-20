@@ -1,6 +1,6 @@
 # Bastion validation
 
-## Unreleased
+## 1.4.0
 
 - All 45 Windows x64 add-on suites passed. The two-pack Lua tests cover size profiles,
   member filters, disabled live bars, blocked targeting and the return to a real roster.

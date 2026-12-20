@@ -1,6 +1,6 @@
 # Changes
 
-## Unreleased
+## 1.4.0
 
 - **Simulate** places a sample raid on the HUD in Modern and Gamepad. Choose a raid
   size, close settings and drag a member card to position the real frame. **Stop**,
