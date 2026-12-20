@@ -95,6 +95,8 @@ int main() { try {
     check(hooks->command_line("/twist 1 2")==nullptr && hooks->command_line("/fastcamp")==nullptr,
           "server-specific song or camp commands activated before announcement");
     check(hooks->command_line("/hcl")==nullptr,"corpse shortcut activated before a Bastion announcement");
+    check(!hooks->command_line("/pmark skull") && !hooks->command_line("/nameplates mark skull") &&
+          !hooks->command_line("/targetmark skull"),"personal marks activated outside Bastion");
     check(hooks->command_line("/petinv")==nullptr,"pet inventory shortcut activated before a Bastion announcement");
     check(hooks->command_line("/ej")==nullptr && hooks->command_line("/journal")==nullptr,
           "Expedition Journal aliases activated before a Bastion announcement");
@@ -106,6 +108,34 @@ int main() { try {
     Bytes data(560); text(data,36,"BasDev"); HailstonePacket p{}; p.opcode=0x7ceb; p.data=reinterpret_cast<std::uint8_t*>(data.data()); p.size=data.size();
     OnPacket(HAILSTONE_STREAM_WORLD,HAILSTONE_IN,&p);
     check(hooks->map_visible(&s,0)==0,"selected peer lost visibility policy");
+    {
+        const auto get_player=h.api.get_player;
+        h.api.get_player=[](void*,HailstonePlayer* out) {
+            out->spawn_id=7; out->target_id=42; out->in_zone=1; return 1;
+        };
+        h.api.caps=[](void*) { return HAILSTONE_CAP_READ|HAILSTONE_CAP_TARGET|HAILSTONE_CAP_EXTEND; };
+        const auto packets=h.sent.size(), lines=h.commands.size();
+        const auto expect=[&](const char* line,std::string_view expected) {
+            const auto* replacement=hooks->command_line(line);
+            check(replacement && replacement==expected,"incorrect personal mark command routing");
+        };
+        expect(" /Nameplates MARK  Skull  ","");
+        expect("/targetmark SKULL","/target id 42 targetable");
+        expect("/pmark moon extra","");
+        expect("/targetmark moon","");
+        expect("/nameplates targetmark skull","/target id 42 targetable");
+        expect("/pmark\tMOON","");
+        expect("/targetmark skull","");
+        expect("/targetmark moon","/target id 42 targetable");
+        OnRemoveSpawn(42);
+        expect("/targetmark moon","");
+        for(const auto* line:{"/mark","/marknpc 1","/rmarknpc 2","/gmarknpc 3","/clearmarks",
+                              "/nameplates settings","/targetmarking skull","/target id 42"})
+            check(!hooks->command_line(line),"personal marks captured another command");
+        check(h.sent.size()==packets && h.commands.size()==lines,"personal marks sent a packet or nested command");
+        h.api.get_player=get_player;
+        h.api.caps=nullptr;
+    }
 #ifdef HAILSTONE_NAMEPLATE_DETECTS_INVIS
     {
         const auto spawn_reader=h.api.get_spawn;

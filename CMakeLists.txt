@@ -39,14 +39,14 @@ add_library(bastion_core STATIC
   src/saved_expeditions_protocol.cpp src/saved_expeditions_addon.cpp
   src/pet_inventory_protocol.cpp src/pet_inventory_addon.cpp)
 target_sources(bastion_core PRIVATE src/firefell.cpp src/server_commands.cpp src/kinbound.cpp src/item_discovery.cpp src/integrity.cpp
-  src/twist.cpp src/fast_camp.cpp src/waypoint.cpp src/nameplate_status.cpp
+  src/twist.cpp src/fast_camp.cpp src/waypoint.cpp src/nameplate_status.cpp src/personal_marks.cpp src/mark_icons.cpp
   src/gear_score_protocol.cpp src/gear_score_state.cpp src/gear_score_addon.cpp
   src/home_city_protocol.cpp src/home_city_addon.cpp src/raid_ready_check.cpp src/expedition_journal.cpp
   src/tradeskill_plans.cpp
   src/telegraphs_protocol.cpp src/telegraphs_state.cpp src/telegraphs_geometry.cpp src/telegraphs_adapter.cpp src/telegraphs_controls.cpp)
 target_compile_definitions(bastion_core PRIVATE HAILSTONE_HOST PUBLIC BASTION_ADDON_VERSION="${PROJECT_VERSION}")
 # The Bastion preview and public Hailstone SDKs expose different optional extensions.
-foreach(extension IN ITEMS BOUNDED_SURFACE_PATCH SURFACE_CACHE_REVISION DECALS)
+foreach(extension IN ITEMS BOUNDED_SURFACE_PATCH SURFACE_CACHE_REVISION DECALS NAMEPLATE_OVERLAYS)
   file(STRINGS "${HAILSTONE_SDK_DIR}/hailstone_world_geometry.h" declaration
     REGEX "^[ \t]*HAILSTONE_WORLD_${extension}[ \t]*=" LIMIT_COUNT 1)
   if(declaration)
@@ -99,7 +99,7 @@ if(BUILD_TESTING)
   if(_nameplate_status_api)
     set(_nameplate_test nameplate_status)
   endif()
-  foreach(kind IN ITEMS ${_nameplate_test} follow_addon raidbars raid_ready_check expedition_journal tradeskill_plans factions saved_expeditions pet_inventory citadel firefell server_commands
+  foreach(kind IN ITEMS ${_nameplate_test} personal_marks follow_addon raidbars raid_ready_check expedition_journal tradeskill_plans factions saved_expeditions pet_inventory citadel firefell server_commands
       kinbound item_discovery gear_score gear_score_addon home_city telegraphs telegraphs_geometry telegraphs_adapter integrity character_directory twist fast_camp waypoint)
     add_executable(bastion_${kind}_tests tests/${kind}_test.cpp)
     target_link_libraries(bastion_${kind}_tests PRIVATE bastion_core)

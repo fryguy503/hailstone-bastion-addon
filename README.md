@@ -21,6 +21,7 @@ See [SDK compatibility](sdk/README.md).
 | Citadel song twisting | Song-gem queues, one-shot interruptions, hold, resume, timing controls and the `Twist` data object. Quiet messages and non-bard use are character settings; native casting permissions still apply. |
 | Camping | Use `/camp` for the ordinary countdown. The public build has no fast-camp popup service. |
 | Corpse visibility | **Settings → Corpses** or `/hidecorpse` uses Hailstone's character preference. The updated client supports **Always hide**, which also hides your own corpse and corpses that appear later. |
+| Personal marks | Mark your current target with `/pmark skull`. Use `/targetmark skull` to select that same actor again. Only you see the mark. |
 | Right-click merchant selling | **Off by default.** A deliberate inventory right-click while shopping sells the whole stack using Bastion's protocol. Occupied cursor, bags, unrelated slots and invalid merchant contexts retain the host's guarded behavior. |
 | Maps | **Map controls → Bastion filters** selects group members, raid names, NPCs, merchants, other players and corpses. Tracking permissions and Citadel's reduced planar NPC/corpse range apply. On compatible Hailstone clients, Find lists NPCs marked findable by Bastion and requests the server's path. Older clients keep NPC Find disabled. The latest client can also draw a guide to your current target or a selected Bazaar trader. Self, terrain, labels, pins and other-server stock preferences are preserved. Ordinary unrelated players remain unnamed. |
 | Raid bars | Nine layouts for up to 72 members, automatic layouts by raid size, visibility rules, class colors and role markers, known resource bars, pets, targeting, and raid management. Both UI packs save layouts per character. |
@@ -62,6 +63,25 @@ The [performance review](docs/PERFORMANCE.md) records the map-stall fix, hidden-
 measured costs and remaining live acceptance limits.
 
 ## Useful commands
+
+### Personal marks
+
+Select a player, NPC, pet or mercenary, then type `/pmark skull`. After changing targets,
+`/targetmark skull` selects the marked actor again using the usual targeting rules.
+Citadel's `/nameplates mark skull` and `/nameplates targetmark skull` work too.
+The eight choices are `star`, `sun`, `moon`, `diamond`, `triangle`, `cross`, `skull` and `sword`.
+
+Each icon belongs to one actor at a time. Reuse the icon to move it or give that actor
+another icon to replace it. Use `/pmark clear` on the current target or `/pmark clearall`
+to remove all personal marks. Marks expire on despawn or zone change. No group or raid
+role is required. Assigning or clearing a mark sends nothing to the server. Group and
+raid marks are independent.
+
+Icons appear above visible standard and custom nameplates in Modern and Gamepad on
+clients with nameplate overlay support. Older clients can still select personal marks
+with `/targetmark` and report when icons are unavailable.
+
+### Follow and waypoints
 
 Enhanced Follow keeps your current Run or Walk setting, including changes you make while following.
 If stock follow is already active, stop it with `/follow off` first. Enable Enhanced Follow with

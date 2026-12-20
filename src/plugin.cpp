@@ -22,6 +22,7 @@
 #include "fast_camp.h"
 #include "waypoint.h"
 #include "nameplate_status.h"
+#include "personal_marks.h"
 #include <algorithm>
 #include <chrono>
 #include <cstring>
@@ -58,6 +59,7 @@ bastion::integrity::Adapter integrity;
 bastion::twist::Adapter twist;
 bastion::fast_camp::Adapter fast_camp;
 bastion::Waypoint waypoint;
+bastion::PersonalMarks personal_marks;
 #ifdef HAILSTONE_NAMEPLATE_DETECTS_INVIS
 bastion::NameplateStatus nameplates;
 #endif
@@ -160,6 +162,7 @@ template<class Module, class F> void visit(Module& module, F& operation) noexcep
 }
 template<class F> void each_module(F operation) noexcept {
     visit(waypoint,operation);
+    visit(personal_marks,operation);
 #ifdef HAILSTONE_NAMEPLATE_DETECTS_INVIS
     visit(nameplates,operation);
 #endif
@@ -258,6 +261,12 @@ const char* command_impl(const char* line) {
     if(length>max_line || std::string_view(line,length).find_first_of("\r\n")!=std::string_view::npos) return nullptr;
     std::string_view args(line,length);
     const auto root=lower(word(args));
+    if (root=="/pmark" || root=="/targetmark" || root=="/nameplates") {
+        const auto action = root=="/nameplates" ? lower(word(args)) : root=="/pmark" ? "mark" : "targetmark";
+        if (action!="mark" && action!="targetmark") return nullptr;
+        const auto icon = lower(word(args));
+        return personal_marks.command(action=="targetmark", args.empty() ? icon : "");
+    }
     if(root=="/hcl") return "/hidecorpses looted";
     if(root=="/hca") return "/hidecorpses all";
     if(root=="/hcn") return "/hidecorpses none";
@@ -392,6 +401,7 @@ HAILSTONE_API uint32_t hailstone_plugin_caps(void) {
 }
 HAILSTONE_API void InitializePlugin(void) noexcept { guarded([] {
     waypoint.set_host(host);
+    personal_marks.set_host(host);
 #ifdef HAILSTONE_NAMEPLATE_DETECTS_INVIS
     nameplates.set_host(host);
 #endif
@@ -432,10 +442,9 @@ HAILSTONE_API void OnBeginZone(void) noexcept { guarded([] {
 HAILSTONE_API void OnAddSpawn(std::uint32_t) noexcept { raid.invalidate_pets(); }
 HAILSTONE_API void OnRemoveSpawn(std::uint32_t id) noexcept {
     raid.invalidate_pets();
+    guarded([&] { personal_marks.remove(id); });
 #ifdef HAILSTONE_NAMEPLATE_DETECTS_INVIS
     nameplates.remove(id);
-#else
-    (void)id;
 #endif
 }
 HAILSTONE_API void OnPulse(void) noexcept { guarded([] {

@@ -1,5 +1,11 @@
 # Changes
 
+## Unreleased
+
+- Assign one of eight private nameplate icons with `/pmark skull` and select the same
+  actor again with `/targetmark skull`. The icons require Hailstone's nameplate overlay
+  support. Citadel's `/nameplates mark` and `/nameplates targetmark` also work.
+
 ## 1.6.0
 
 - In **Unit Frame Manager → Bastion Raid Bars**, enable **Use Quick layout** for compact cards

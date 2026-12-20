@@ -6,6 +6,8 @@ local M={}
 local localCommands={
   {name="/bastion",help="Open the Bastion hub. /bastion tools | settings | commands selects a page."},
   {name="/citadel",help="Alias for /bastion. /cit also opens the same hub."},
+  {name="/pmark",help="Put a private icon on your target with /pmark skull or /nameplates mark skull. Choose star, sun, moon, diamond, triangle, cross, skull or sword. Use /pmark clear on your target or /pmark clearall."},
+  {name="/targetmark",help="Use /targetmark skull to select the actor with your personal skull mark. Shared group and raid marks are separate."},
   {name="/follow",help="Follow your target. /follow on | off | distance <1-50>; /follow citadel on | off; /follow citadel cancel on | off.",tool="citadel_follow"},
   {name="/raidbars",help="Open the Unit Frame Manager. Use /raidbars on to show the overlay in a raid, /raidbars off to hide it and /raidbars status to check it.",tool="raidbars"},
   {name="/faction",help="Toggle faction standings. /faction <partial name> searches the complete faction catalog.",tool="faction"},

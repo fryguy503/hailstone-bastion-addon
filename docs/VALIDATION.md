@@ -1,5 +1,20 @@
 # Bastion validation
 
+## Personal marks
+
+- All 46 Windows x64 add-on suites passed, including both UI packs, the command hook,
+  assignment and removal, stale spawn IDs, and hosts without overlay support.
+- An offline test loaded the DLL through Hailstone's native plugin loader in a synthetic
+  world. The command handler selected the marked actor and kept the current target when
+  the marked actor became untargetable, its ID was reused, or the player zoned. All
+  eight icons produced geometry in the nameplate painter. No live server or GPU was used.
+- In a Windows Release build with 1,024 synthetic candidates, 40 warmup frames and
+  1,000 measured frames, the canvas registry averaged 11.7, 26.5 and 32.2 microseconds
+  per frame with zero, one and eight marks. The host counted 0, 2 and 14 allocations
+  per frame respectively. This measures the registry and native callback with reusable
+  output storage. It excludes building the candidate list, painting and DLL allocations.
+  With no marks the add-on unregisters its callback.
+
 ## 1.6.0
 
 - Modern and Gamepad Lua tests cover Quick layout sizing, group numbers, sorting,

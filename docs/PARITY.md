@@ -6,6 +6,11 @@ integration was reference material; the standalone addon does not link it or req
 
 ## Material gaps found and addressed
 
+- **Personal marks** follow Citadel's named local icons. Reassigning a symbol moves it, and
+  changing a target's symbol replaces the previous one. A mark belongs to the exact spawn
+  in the current zone. Bastion's `/targetmark` looks up only personal symbols. Citadel also
+  searched shared marks first. Shared custom symbols and numeric leadership commands remain
+  separate from this feature.
 - **NPC indicators** use the zone server's independent NPA1 awareness and NPS1 effect snapshots
   on `0x7d1d`. Detection sets the eye. Engagement alone leaves it off. The effect bits indicate
   mez and pacify independently. The add-on observes the packets, binds each NPC to its current

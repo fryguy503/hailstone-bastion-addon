@@ -7,7 +7,13 @@ and `PluginHostApi::set_addon_ucs_per_minute` after `ucs_channel`.
 The LF-normalized SHA-256 digests of the updated headers are
 
 - `hailstone_plugin.h` — `2d13a1d42a6aed8395f7f7af3001505696a66df923300b1f89bb6cb8905a1e90`
-- `hailstone_world_geometry.h` — `49443e17db8bfc62f339e7ab67d59cab05594ff50446e55a57f13788962cf0c5`
+- `hailstone_world_geometry.h` — `586e22afffd3411e2806210f01eefdfd628d6decc733d8e033e35884a8f670f9`
+- `hailstone_nameplates.h` — `60534610b039636ccf1847d2ab6128903266915050f2d8a5c747772ee8e73f62`
+
+Personal marks submit only `HAILSTONE_NAMEPLATE_OVERLAY` models and only when
+`world_capabilities` includes `HAILSTONE_WORLD_NAMEPLATE_OVERLAYS`. This leaves
+the ABI 4 record layouts unchanged. Older hosts and SDKs retain the private
+assignments and retargeting commands without replacing any captions.
 
 The nameplate hook requires read, UI, extend and packet permissions. A query for `(0, 0)`
 reports supported states in a selected Bastion zone. Actor queries return only fresh observations
