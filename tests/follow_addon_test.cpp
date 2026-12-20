@@ -29,6 +29,8 @@ struct Host {
     PluginHostApi api{};
     Scratch scratch;
     bool in_zone = true, manual_scope = false;
+    HailstoneFollowStatus status{};
+    std::string chat;
     HailstoneUiFn function = nullptr; void* user = nullptr;
     std::vector<std::string> actions;
     Host() {
@@ -46,6 +48,13 @@ struct Host {
             auto& self = *static_cast<Host*>(context);
             if (!self.manual_scope) return 0;
             self.actions.emplace_back(action); return 1;
+        };
+        api.get_follow_status = [](void* context, HailstoneFollowStatus* out) {
+            if (!out || out->size < sizeof(*out)) return 0;
+            *out = static_cast<Host*>(context)->status; out->size = sizeof(*out); return 1;
+        };
+        api.write_chat = [](void* context, const char* text, std::uint32_t) {
+            static_cast<Host*>(context)->chat = text;
         };
         api.add_ui_function = [](void* context, const char*, HailstoneUiFn fn, void* callback_user) {
             auto& self = *static_cast<Host*>(context); self.function = fn; self.user = callback_user; return 1;
@@ -98,8 +107,25 @@ int main() {
         check(!addon.follow_profile(&p) && !addon.mount_profile(&m), "unselected peer exposes no profiles");
         addon.peer(true); addon.game_state(GAMESTATE_INGAME); addon.pulse();
         check(!addon.follow_profile(&p) && addon.mount_profile(&m) && m.instant_acceleration == 1, "stock follow until opt in");
+        check(!addon.command("/follow"), "disabled follow leaves the stock command alone");
+        host.status.active = 1;
+        const auto blocked = host.call("set", "enabled", 1);
+        check(blocked.numbers.at("ok") == 0 && !addon.settings().enabled &&
+              blocked.strings.at("error").find("stock follow") != std::string::npos,
+              "enabling over stock follow would leave the host changing run/walk");
+        check(addon.command("/follow citadel on") && !addon.settings().enabled &&
+              host.chat.find("stock follow") != std::string::npos, "command explains the active stock follow");
+        host.status.active = 0;
         check(addon.command("/FOLLOW CITADEL ON"), "case insensitive manual setting");
         check(addon.follow_profile(&p) == 1 && host.actions.empty(), "settings never start a follow");
+        const auto config_dir = host.api.character_config_dir;
+        host.api.character_config_dir = [](void*, char*, std::size_t) { return 0; };
+        addon.pulse();
+        check(addon.command("/follow") && host.actions.empty() && host.chat.find("unavailable") != std::string::npos,
+              "unavailable character settings do not silently select stock follow");
+        host.api.character_config_dir = config_dir;
+        check(addon.command("/follow") && host.actions.empty() && host.chat.find("refused") != std::string::npos,
+              "refused enhanced toggle cannot fall through to stock follow");
         check(addon.command("/follow distance 23.25") && addon.settings().distance_hundredths == 2325, "distance command");
         check(addon.command("/citadel follow cancel off") && !addon.settings().cancel_on_move, "cancel compatibility alias");
         check(addon.command("/citadel mount off") && !addon.settings().instant_mount, "mount setting");
@@ -107,14 +133,31 @@ int main() {
         check(!addon.command("/nav target") && !addon.command("/follow someone"), "unrelated commands untouched");
         check(addon.command("/follow on") && host.actions.empty(), "host refuses nonmanual action context");
         host.manual_scope = true; check(addon.command("/follow on") && host.actions.size() == 1 && host.actions[0] == "start", "typed manual start only");
+        host.status.active = 1; host.status.enhanced = 1;
+        addon.pulse();
+        p.flags = 0;
+        check(addon.follow_profile(&p) && (p.flags & HAILSTONE_FOLLOW_PRESERVE_RUN) &&
+              !(p.flags & HAILSTONE_FOLLOW_CANCEL_ON_MOVE), "active follow preserves run/walk with cancellation off");
+        check(addon.command("  /FoLLoW  ") && host.actions.size() == 2 && host.actions.back() == "toggle",
+              "bare follow toggles through the enhanced control only");
+        host.status = {};
+        check(addon.command("/follow") && host.actions.size() == 3 && host.actions.back() == "toggle",
+              "bare follow starts with the same enhanced control");
+        host.status.active = 1;
+        check(addon.command("/follow on") && host.actions.size() == 3 &&
+              host.chat.find("stock follow") != std::string::npos, "stock follow cannot pass as an enhanced start");
+        check(host.call("start").numbers["ok"] == 0 && host.actions.size() == 3, "UI rejects an existing stock link");
+        host.status = {};
         auto state = host.call("state"); check(state.numbers["distance"] == 23.25 && state.numbers["enabled"] == 1, "UI settings state");
         check(host.call("set", "distance", std::numeric_limits<double>::infinity()).numbers["ok"] == 0, "UI finite validation");
         check(host.call("set", "distance", 51).numbers["ok"] == 0, "UI range validation");
         check(host.call("set", "enabled", 0).numbers["ok"] == 1 && !addon.follow_profile(&p), "UI disables profile");
+        check(!addon.command("/follow"), "bare follow returns to the host after opt out");
         check(host.call("stop").numbers["ok"] == 1 && host.actions.back() == "stop", "UI typed stop");
         addon.command("/follow citadel on");
         follow::Addon reload; reload.set_host(&host.api); reload.peer(true); reload.game_state(GAMESTATE_INGAME);
         check(reload.settings().enabled && reload.settings().distance_hundredths == 2325 && !reload.settings().instant_mount, "per character persisted reload");
+        check(reload.follow_profile(&p) && (p.flags & HAILSTONE_FOLLOW_PRESERVE_RUN), "reloaded profile preserves run/walk");
         const auto file=host.scratch.path / "follow.cfg";
         std::filesystem::rename(file,host.scratch.path / "follow.cfg.previous");
         reload.begin_zone();reload.game_state(GAMESTATE_INGAME);
@@ -122,10 +165,17 @@ int main() {
         std::ofstream(file)<<"BASTION_FOLLOW1\nenabled=0\n";
         reload.begin_zone();reload.game_state(GAMESTATE_INGAME);
         check(reload.settings().enabled,"truncated primary hid complete backup");
+        check(reload.command("/follow") && host.actions.back() == "toggle", "recovered profile can still toggle");
         const auto old_revision=host.call("state").strings.at("settings_revision");
         addon.begin_zone();addon.game_state(GAMESTATE_INGAME);
         check(host.call("set","distance",45,old_revision.c_str()).numbers["ok"]==0 &&
               addon.settings().distance_hundredths==2325,"stale follow edit crossed character scope");
+        std::ofstream(host.scratch.path / "follow.cfg.previous") << "invalid";
+        reload.begin_zone(); reload.game_state(GAMESTATE_INGAME);
+        check(reload.command("/follow") && host.chat.find("unavailable") != std::string::npos,
+              "invalid settings cannot silently start stock follow");
+        check(reload.command("/follow citadel off") && !reload.command("/follow"), "explicit opt-out restores stock");
+        check(reload.command("/follow citadel on") && reload.follow_profile(&p), "enhanced profile available again");
         p.size = sizeof(p) - 1; check(!reload.follow_profile(&p), "short profile buffers refused");
         m.size = sizeof(m) - 1; check(!reload.mount_profile(&m), "short mount buffers refused");
         check(!reload.follow_profile(nullptr) && !reload.mount_profile(nullptr), "null profile buffers refused");

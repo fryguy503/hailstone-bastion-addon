@@ -1,5 +1,11 @@
 # Changes
 
+## Unreleased
+
+- Enhanced Follow keeps your Run or Walk setting. If the client refuses to start it or
+  Bastion can't read your settings, `/follow` reports the problem instead of starting
+  stock follow. Stop any existing stock follow before enabling Enhanced Follow.
+
 ## 1.4.0
 
 - **Simulate** places a sample raid on the HUD in Modern and Gamepad. Choose a raid

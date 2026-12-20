@@ -32,6 +32,12 @@ std::optional<int> integer(std::string_view text) {
     const auto result = std::from_chars(text.data(), text.data() + text.size(), n);
     return result.ec == std::errc{} && result.ptr == text.data() + text.size() ? std::optional(n) : std::nullopt;
 }
+bool stock_follow_active(const PluginHostApi* host) {
+    HailstoneFollowStatus status{}; status.size = sizeof(status);
+    return HAILSTONE_HOST_HAS(host, get_follow_status) && host->get_follow_status(host->host, &status) &&
+           status.active && !status.enhanced;
+}
+constexpr auto stock_follow_warning = "Stop stock follow with /follow off before using Enhanced Follow.";
 void field(const PluginHostApi& h, HailstoneOut* out, const char* key, double number) {
     h.out_key(h.host, out, key); HailstoneValue value{}; value.kind = HAILSTONE_FLOAT; value.f = number;
     h.out_value(h.host, out, &value);
@@ -135,7 +141,7 @@ void Addon::refresh_settings() {
         directory_.clear(); settings_ = {}; error_ = "Writable character settings are unavailable."; return;
     }
     if (directory == directory_) return;
-    directory_ = directory; settings_ = {}; error_.clear(); ++settings_revision_;
+    directory_ = directory; settings_ = {}; settings_read_failed_ = false; error_.clear(); ++settings_revision_;
     for (const auto name : {"follow.cfg", "follow.cfg.previous"}) {
         std::error_code ec;
         const auto file = settings_directory(directory_) / name;
@@ -147,11 +153,13 @@ void Addon::refresh_settings() {
             if (input.read(plain.data(), static_cast<std::streamsize>(plain.size()))) {
                 if (auto parsed = Settings::parse(plain)) {
                     settings_ = *parsed;
+                    settings_read_failed_ = false;
                     error_.clear();
                     return;
                 }
             }
         }
+        settings_read_failed_ = true;
         error_ = "Follow settings could not be read. Defaults are active.";
     }
 }
@@ -169,7 +177,7 @@ bool Addon::save(const Settings& replacement) {
     if (!replace_settings(temporary, directory / "follow.cfg")) {
         error_ = "Follow settings could not be replaced. Previous settings are preserved."; return false;
     }
-    settings_ = replacement; ++settings_revision_; error_.clear(); return true;
+    settings_ = replacement; settings_read_failed_ = false; ++settings_revision_; error_.clear(); return true;
 }
 bool Addon::change(std::string_view key, double value) {
     auto invalid = [&] { error_ = "Follow setting is unknown or outside its allowed range."; return false; };
@@ -180,8 +188,11 @@ bool Addon::change(std::string_view key, double value) {
         replacement.distance_hundredths = static_cast<int>(std::round(value * 100));
     } else {
         if (value != 0 && value != 1) return invalid();
-        if (key == "enabled") replacement.enabled = value != 0;
-        else if (key == "cancel_on_move") replacement.cancel_on_move = value != 0;
+        if (key == "enabled") {
+            // A settings change cannot replace a running stock follow, which still selects run/walk.
+            if (value == 1 && stock_follow_active(host_)) { error_ = stock_follow_warning; return false; }
+            replacement.enabled = value != 0;
+        } else if (key == "cancel_on_move") replacement.cancel_on_move = value != 0;
         else if (key == "instant_mount") replacement.instant_mount = value != 0;
         else return invalid();
     }
@@ -196,6 +207,11 @@ int Addon::mount_profile(HailstoneMountProfile* out) const {
     *out = {sizeof(*out), settings_.instant_mount ? 1u : 0u}; return 1;
 }
 bool Addon::control(const char* action) {
+    // The host treats start as successful for any existing follow, including a stock link.
+    if (std::string_view(action) == "start" && stock_follow_active(host_)) {
+        error_ = stock_follow_warning;
+        return false;
+    }
     const bool okay = ready() && HAILSTONE_HOST_HAS(host_, manual_follow) && host_->manual_follow(host_->host, action);
     if (!okay) error_ = "Follow was refused. Enable enhanced follow and select a nearby living player, or use Stop.";
     else error_.clear();
@@ -211,6 +227,10 @@ bool Addon::command(std::string_view line) {
     line = folded;
     refresh_settings();
     auto parts = words(line); if (parts.empty()) return false;
+    auto manual = [&](const char* action) {
+        if (!control(action)) message(error_);
+        return true;
+    };
     bool mount = false;
     if (parts[0] == "/citadel" && parts.size() >= 2 && (parts[1] == "follow" || parts[1] == "mount")) {
         mount = parts[1] == "mount"; parts.erase(parts.begin(), parts.begin() + 2);
@@ -222,12 +242,21 @@ bool Addon::command(std::string_view line) {
             else message(change("instant_mount", value ? 1 : 0) ? "Instant mount acceleration setting saved." : error_);
             return true;
         }
-        if (parts.empty()) { control("toggle"); return true; }
-    } else if (parts[0] == "/follow" && parts.size() >= 2) {
+        if (parts.empty()) return manual("toggle");
+    } else if (parts[0] == "/follow") {
+        if (parts.size() == 1) {
+            // Passing through to stock permits distance-based run/walk changes. Only do that on a known opt-out.
+            if (directory_.empty() || settings_read_failed_) {
+                message("Follow settings are unavailable. Check Enhanced Follow in /bastion follow.");
+                return true;
+            }
+            if (!settings_.enabled) return false;
+            return manual("toggle");
+        }
         parts.erase(parts.begin());
         if (parts[0] == "on" || parts[0] == "off") {
-            if (parts.size() == 1) control(parts[0] == "on" ? "start" : "stop");
-            else message("Use /follow on|off.");
+            if (parts.size() == 1) return manual(parts[0] == "on" ? "start" : "stop");
+            message("Use /follow on|off.");
             return true;
         }
         if (parts[0] == "citadel") parts.erase(parts.begin());

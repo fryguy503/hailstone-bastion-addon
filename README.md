@@ -63,6 +63,12 @@ measured costs and remaining live acceptance limits.
 
 ## Useful commands
 
+Enhanced Follow keeps your current Run or Walk setting, including changes you make while following.
+If stock follow is already active, stop it with `/follow off` first. Enable Enhanced Follow with
+`/follow citadel on`, then select a player and use `/follow` to start or stop. With Enhanced Follow
+off, plain `/follow` uses the client's usual distance-based speed changes. If Bastion can't read
+your follow preferences, it reports the problem. You can still use `/follow off` to end the link.
+
 On Bastion, use `#waypoint` to mark your current target, or enter `#waypoint Y X Z`
 with coordinates from `/loc`. The zone map and minimap show a gold diamond. The
 world guide follows the server route when it can identify the reply and shows a
