@@ -1,6 +1,6 @@
 # Changes
 
-## Unreleased
+## 1.3.1
 
 - Fixed a false “Raid preferences changed” warning when applying **Show raid bars** or
   other edits in Modern’s Unit Frame Manager. If another add-on fails to save, Bastion

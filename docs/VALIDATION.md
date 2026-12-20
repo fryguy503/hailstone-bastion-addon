@@ -1,5 +1,14 @@
 # Bastion validation
 
+## 1.3.1
+
+- All 45 Windows x64 suites passed. The Modern Unit Frame Manager fixture now returns a
+  fresh plugin table on each lookup. It reproduced the false conflict before the fix and
+  saved **Show raid bars** on a later frame after the fix.
+- The fixture also verified that a stale revision or different owner blocks the save and
+  that a failed manager save restores the previous layout and visibility together.
+  The tests used a simulated host. Live raid testing remains open.
+
 ## 1.3.0
 
 - All 45 Windows x64 suites passed. The plugin fixture checked the optional UCS request
