@@ -1,6 +1,6 @@
 # Changes
 
-## Unreleased
+## 1.4.1
 
 - Enhanced Follow keeps your Run or Walk setting. If the client refuses to start it or
   Bastion can't read your settings, `/follow` reports the problem instead of starting

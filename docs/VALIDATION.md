@@ -1,5 +1,16 @@
 # Bastion validation
 
+## 1.4.1
+
+- All 45 Windows x64 add-on suites passed. Follow tests covered a stock follow already
+  in progress, a refused start, unavailable character settings, recovery from the
+  backup and an explicit return to stock follow.
+- A simulation loaded the release DLL with the Hailstone 0.7.7-bastion.6 engine and
+  its follow decisions, using a synthetic world and host callbacks. Run and Walk each
+  held for 36,000 movement steps over 60 approach and stop cycles. Manual changes
+  persisted through restarts, cancellation and stopping. Stock follow still switched
+  speeds with distance. No live server was used.
+
 ## 1.4.0
 
 - All 45 Windows x64 add-on suites passed. The two-pack Lua tests cover size profiles,
