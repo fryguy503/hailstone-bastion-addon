@@ -45,7 +45,9 @@ do
  check(request("rollback") and commands[3][3]=="show_pets=0\nthreshold=33" and commands[3][4]=="RP1|l=1",
   "failed sibling commit could not restore the old preferences")
  check(not request("status",2) and not edited,"character or profile change kept an old draft")
- local samples=dofile(root.."/ui/modern/lib/raidbar_preview.lua")
+ local function loadHelper(path)return dofile(root.."/ui/modern/"..path)end
+ local samples=assert(loadfile(root.."/ui/modern/lib/raidbar_preview.lua","t",
+  setmetatable({dofile=loadHelper},{__index=_G})))()
  for _,n in ipairs({6,12,13,30,31,43,48,49,72}) do
   local sample,votes=samples.roster(n,{show_pets=1,combine_pets=1,show_all=1,group_sort=1},"Full party")
   check(#sample.rows==n and sample.rows[2].pets and votes.members.bryn1 and (n==6 or sample.rows[n].group==0),
@@ -600,6 +602,130 @@ for _,pack in ipairs({"modern","gamepad"})do
  state.settings.hide_group=0
  paint(false,"turning the preference off did not pass through to Group")
  check(stockOpen==false,"Suppression forced the stock Group window open")
+ h.restore()
+end
+
+for _,pack in ipairs({"modern","gamepad"}) do
+ local hud,settings="Bastion Raid Bars","Bastion Raid Bar Settings"
+ local tray,overlay="Raid simulation###rb-simulation","Bastion raid bars###bastionraidbars"
+ local s={enabled=0,edit=0,clickable=1,clickthrough=1,hide_group=1,show_all=1,show_self=1,
+  group_sort=1,show_empty=0,pet_width=0,pet_height=12,left=24,top=30,right=0,bottom=0}
+ local real={available=1,in_zone=1,in_raid=0,settings=s,error="",rows={}}
+ local flags,revision,reads,writes=1,10,0,{}
+ local profile="RP1|l=0|a=1|s=small,compact,wide,super"
+ local h=Host.new(root,pack,check,{
+  raidbar_flags=function()return (revision<<4)|flags end,
+  raidbars=function(op,key,value)
+   if op=="state" then reads=reads+1;return real end
+   if op=="presentation" then return profile end
+   check(op=="apply" and key==revision and value=="left=84\ntop=60","Simulation issued an unexpected raid action or save")
+   writes[#writes+1]=value;s.left,s.top=84,60;revision=revision+1
+   return {ok=1}
+  end,
+ })
+ if pack=="modern" then
+  local sections={}
+  hs={UI=setmetatable({extensions={RegisterSection=function(_,slot,_,_,draw)
+   sections[slot]=draw;return slot
+  end}},{__index=hs.UI})}
+  ui.managed_frame_register=function()return true end
+  ui.managed_frame_revision=function()return 1,flags end
+  ui.managed_frame_settings=function()
+   if flags==7 then return {} end
+   return {hidden=true,clickThrough=true,tooltip=false}
+  end
+  ui.managed_frame_open=function()return true end
+  ui.managed_frame_hud=function()end
+  settings="Preview"
+  h.windows.Preview=function()
+   sections["addon.preview"](nil,nil,nil,{serial=1,sample="Full party",scale=1,settings={}})
+  end
+ end
+ h.load("raidbars.lua")
+ local function start()
+  BASTION_UI.raidbars=true
+  h.buttons["Simulate##rb-simulate"]=true
+  h.frame(settings)
+  BASTION_UI.raidbars=false
+  h.frame(hud)
+ end
+ local function expect(n,width)
+  local count=0
+  for label in pairs(h.rendered) do if label:match("^##raidactor:") then count=count+1 end end
+  local scale=pack=="gamepad" and 2/3 or 1
+  check(h.windowFlags[tray] and h.windowFlags[overlay] and count==n and h.readyBadges==0,
+   pack.." did not draw "..n.." members on the actual HUD")
+  check(math.abs(h.bars[1].width-width*scale)<.01,"Simulation used the wrong automatic size profile")
+ end
+ start()
+ expect(24,138)
+ local before=reads
+ h.buttons["##raidactor:1:sample1"]=true
+ h.popups["##raidmenu:Longhealername:1"]=true
+ h.selects["Target##raidmenu:Longhealername"]=true
+ h.io.ctrl=true
+ h.frame(hud)
+ check(not next(writes) and reads==before and not h.rendered["Target##raidmenu:Longhealername"],
+  "Idle simulation polled the roster or let a fake member receive an action")
+ h.io.ctrl=false
+ h.combos["Members##rb-live-preview"]=true
+ for _,choice in ipairs({{12,172},{36,126},{72,110},{24,138}}) do
+  h.selects[choice[1].."##rb-preview"]=true
+  h.frame(hud)
+  expect(choice[1],choice[2])
+ end
+ h.combos={}
+ check(not next(writes) and s.enabled==0 and s.clickthrough==1 and s.hide_group==1,
+  "Simulating modified the saved settings")
+ local saved=profile
+ profile=saved.."|v=all,raid,hide";revision=revision+1
+ h.frame(hud);h.frame(hud)
+ check(h.texts["Filters hide all sample members."] and not h.windowFlags[overlay] and h.windowFlags[tray],
+  "Filtering every member left no explanation or way to stop")
+ profile=saved.."|o=compact,empty:1";revision=revision+1
+ h.frame(hud);h.frame(hud)
+ expect(24,138)
+ check(h.texts["Empty slots reserve space for all 12 groups."],"Missing full grid explanation")
+ profile=saved;revision=revision+1
+ if pack=="gamepad" then
+  local down,mx,my=true,50,60
+  ui.IsItemActive=function()return down end
+  ui.IsMouseDown=function()return down end
+  ui.IsMouseDragging=function()return down end
+  ui.GetMousePos=function()return mx,my end
+  h.frame(hud)
+  mx,my=90,80
+  h.frame(hud)
+  check(not next(writes),"Position saved before releasing the sample")
+  down=false
+  h.frame(hud)
+  check(#writes==1 and s.enabled==0,"Sample drag did not save just the scaled position")
+ end
+ h.buttons["Stop##rb-sim-stop"]=true
+ h.frame(hud);h.frame(hud)
+ check(not h.windowFlags[tray] and not h.windowFlags[overlay],"Stop left the simulated HUD up")
+ start()
+ flags=0
+ h.frame(hud)
+ flags=1
+ h.frame(hud)
+ check(not h.windowFlags[tray] and not h.windowFlags[overlay],"Simulation survived zoning")
+ start()
+ flags=3;real.in_raid=1
+ h.frame(hud)
+ check(not h.windowFlags[tray] and not h.windowFlags[overlay],"A disabled real raid retained the simulated HUD")
+ start()
+ check(not h.windowFlags[tray] and not h.windowFlags[overlay],"Simulation was started while raiding")
+ flags=1;real.in_raid=0
+ start()
+ real.in_raid=1;s.enabled=1;s.clickthrough=0;flags=7
+ real.rows={{name="Real",group=1,class_id=2,spawn_id=99,incarnation="2",health_known=1,health=55}}
+ h.frame(hud)
+ check(not h.windowFlags[tray] and h.rendered["##raidactor:99:2"] and not h.rendered["##raidactor:1:sample1"],
+  "The real raid did not replace the sample immediately")
+ flags=1;real.in_raid=0
+ h.frame(hud)
+ check(not h.windowFlags[tray] and not h.windowFlags[overlay],"Sample came back after leaving the raid")
  h.restore()
 end
 

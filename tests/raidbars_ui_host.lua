@@ -28,7 +28,7 @@ function H.new(root,pack,check,plugin)
   EndChild=function()h.children=h.children-1;check(h.children>=0,"Unbalanced child")end,
   BeginTable=function()h.tables=h.tables+1;return true end,EndTable=function()h.tables=h.tables-1 end,TableSetupColumn=noop,TableNextRow=noop,TableNextColumn=noop,TableHeadersRow=noop,
   GetContentRegionAvail=function()return math.min(1000,h.io.width),h.contentHeight or 480 end,GetCursorScreenPos=function()return 20,40 end,SetCursorScreenPos=noop,GetWindowPos=function()return 20,30 end,GetWindowSize=function()return 900,500 end,SetCursorPos=noop,GetCursorPos=function()return 0,0 end,
-  Text=text,TextWrapped=text,TextColored=function(_,_,_,_,v)text(v)end,Spacing=noop,Separator=noop,Dummy=noop,SameLine=noop,PushTextWrapPos=noop,PopTextWrapPos=noop,PushID=noop,PopID=noop,SetNextItemWidth=noop,
+  Text=text,TextDisabled=text,TextWrapped=text,TextColored=function(_,_,_,_,v)text(v)end,Spacing=noop,Separator=noop,Dummy=noop,SameLine=noop,PushTextWrapPos=noop,PopTextWrapPos=noop,PushID=noop,PopID=noop,SetNextItemWidth=noop,
   PushStyleColor=function()h.styles=h.styles+1 end,PopStyleColor=function(n)h.styles=h.styles-(n or 1)end,PushStyleVar=function()h.vars=h.vars+1 end,PopStyleVar=function(n)h.vars=h.vars-(n or 1)end,
   PushFont=function()h.fonts=h.fonts+1 end,PopFont=function()h.fonts=h.fonts-1 end,
   BeginDisabled=function(v)disabled[#disabled+1]=v or disabled[#disabled]or false end,EndDisabled=function()table.remove(disabled)end,

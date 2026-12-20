@@ -1,5 +1,22 @@
 # Bastion validation
 
+## Unreleased
+
+- All 45 Windows x64 add-on suites passed. The two-pack Lua tests cover size profiles,
+  member filters, disabled live bars, blocked targeting and the return to a real roster.
+- The Windows x64 Hailstone 0.7.7 headless host loaded the 1.3.2 DLL with the updated
+  Lua files. Both packs showed all 13 simulated raid sizes at 1280×720 and 1600×1000,
+  with empty slots on and off. Closing settings kept the sample visible. Dragging a
+  card saved the position for a subsequent test raid. Stop, zoning and joining a raid
+  cleared the sample without enabling the real bars.
+- At 1600×1000 with default settings, the simulated Raid Bars window averaged 0.66 ms
+  and 555 Lua bytes per frame for 24 members in Modern, and 1.22 ms and 541 bytes
+  for 72. Gamepad averaged 0.20 ms and 246 bytes for 24, and 0.32 ms and 245 bytes
+  for 72. Each measurement covered 300 frames after 65 warmups.
+- On a fresh Modern profile, the first drag can change frame height as the manager
+  saves its default styling. The same change occurred with the original 1.3.2 live
+  overlay. The resulting frame matched the simulation. No live server was used.
+
 ## 1.3.2
 
 - All 45 Windows x64 suites passed. The native Hailstone host reproduced the silent

@@ -156,6 +156,7 @@ function M.cards(state,appearance,profile,visibility)
   end
   list=filtered
  end
+ if state.simulation then state.emptySlots,state.filtered=grouped and showEmpty,#list==0 end
  if grouped then
   local groups={};for g=0,12 do groups[g]={}end
   for _,row in ipairs(list)do local g=row.group or 0;if groups[g]then table.insert(groups[g],row)end end
@@ -277,6 +278,10 @@ local function interact(p,state,tile,hp,x,y,w,h,readiness,enabled,tooltips)
  local pet=tile.pets and tile.pets[1]
  ui.SetCursorScreenPos(x,y)
  local hit=ui.InvisibleButton(data.button,w,h)
+ if state.simulation then
+  if inHud then clicked(data.button,hit,false) else state.simulation.dragItem() end
+  return false
+ end
  if clicked(data.button,hit,enabled,pet) and not manageClick(p,state,row,ui.GetIO()) and data.online then
   target(p,state,row,pet and pet.row)
  end
@@ -664,7 +669,7 @@ local function drawCards(measured,p,state,uf,readiness,scale,ox,oy,w,enabled,too
   ui.DrawText(ox+4*scale,ry+2*scale,.96,.77,.44,1,label,12*scale)
   Ready.compactCounts(readiness.totals,ox+81*scale,ry+2*scale,math.min(140*scale,w-96*scale),scale)
  end
- local character=p and hs and hs.UI and hs.UI.character
+ local character=p and not state.simulation and hs and hs.UI and hs.UI.character
  local targetName=measured.style and measured.style.selection and character and character.Label and character.Label(28)
  for _,card in ipairs(measured.cards) do
   local bx,by=ox+card.x*ratio,oy+card.y*ratio
@@ -849,9 +854,9 @@ function M.draw(p,state,scale,set,readiness,profile,managed)
   w=math.min(io.width,w+scrollbar)
  end
  x=math.max(0,math.min(x,io.width-w));y=math.max(0,math.min(y,io.height-h))
- local clickThrough=s.clickthrough==1 or managed and managed.clickThrough or false
+ local clickThrough=not state.simulation and (s.clickthrough==1 or managed and managed.clickThrough or false)
  local enabled=not edit and s.edit~=1 and s.clickable==1 and not clickThrough
- local tooltips=not edit and (not managed or managed.tooltip~=false)
+ local tooltips=not edit and (state.simulation~=nil or not managed or managed.tooltip~=false)
  if not enabled then cancel() end
  if hosted and uf then
   local opts=hudOptions
@@ -871,6 +876,7 @@ function M.draw(p,state,scale,set,readiness,profile,managed)
   end
  end
  local legacyEdit=edit and not uf
+ if state.simulation then x,y=state.simulation.place(p,set,x,y,w,h,io,scale) end
  ui.SetNextWindowPos(x,y,legacyEdit and ui.Cond.Appearing or ui.Cond.Always)
  ui.SetNextWindowSize(w,h,legacyEdit and ui.Cond.Appearing or ui.Cond.Always)
  local alpha=(s.background or 80)/100

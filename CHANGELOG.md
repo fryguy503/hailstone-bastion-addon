@@ -1,5 +1,11 @@
 # Changes
 
+## Unreleased
+
+- **Simulate** places a sample raid on the HUD in Modern and Gamepad. Choose a raid
+  size, close settings and drag a member card to position the real frame. **Stop**,
+  zoning or joining a raid clears the sample.
+
 ## 1.3.2
 
 - Fixed `/raidbars on`, `off`, `toggle`, `status` and other raid bar commands that could

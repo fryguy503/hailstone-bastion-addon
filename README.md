@@ -154,6 +154,18 @@ Adjust pets, classes, presets and visibility in the inspector. **Apply draft** s
 To enable the overlay, check **Visibility → Show raid bars** and click **Apply draft**.
 The bars appear while you are in a raid, subject to your visibility rules.
 
+To place the bars while **outside a raid**, open `/raidbars`, choose **Members** and click
+**Simulate**. In Modern these controls are above the Design preview. Gamepad and older clients
+have them on **Overview**. Close settings to see the full-size frame on your HUD. Drag an
+unlocked member card to save the frame position. In **Raid simulation**, switch sizes from 6
+to 72 members or click **Stop**. If **Show empty group slots** is on, the layout may reserve
+space for all 12 groups even for a small sample.
+
+Simulation uses your saved layout, including automatic size profiles and member filters.
+Apply any draft changes first. The sample works with **Show raid bars** turned off, leaves
+your group window alone and cannot target or manage members. Joining a raid or zoning
+ends the simulation. The position stays saved.
+
 Use `/raidbars on`, `/raidbars off` or `/raidbars toggle` to change the setting immediately.
 `/raidbars status` reports whether the bars are enabled and whether you are in a raid.
 It counts rows before the UI applies its visibility rules. If you have rows but see no bars,

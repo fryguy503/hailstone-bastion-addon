@@ -11,6 +11,8 @@ local function overlayScale()T.frame();return T.S end
 BASTION_UI=BASTION_UI or {}
 Panel.invalidate=Frame.invalidate
 Panel.profiles=Profiles
+local Simulation=dofile("lib/raidbar_simulation.lua")
+Panel.simulation=Simulation
 local function set(p,key,value)
  local r=p.raidbars("set",key,value)
  Panel.message=r and r.ok==1 and ""or r and r.error or "Raid bar settings changed."
@@ -40,7 +42,8 @@ Overlay.profiles=Profiles
 local Ready=Overlay.ready
 local managerStatus={available=1,in_zone=1,in_raid=1,manager_supported=1}
 ui.window("Bastion Raid Bars",function()
- local p,flags,useLegacy=Frame.status()
+ local p,flags,useLegacy=Frame.status(Simulation.active)
+ local sample=Simulation.frame(Frame,p,flags)
  ManagerActions.sync(p,flags&11==11 and managerStatus or nil)
  local inRaid=flags&2~=0
  local ready=Ready.read((inRaid or useLegacy or BASTION_UI.raid_ready_check) and p)
@@ -56,7 +59,10 @@ ui.window("Bastion Raid Bars",function()
  end
  local results=(showBars or showReady) and Ready.results(ready) or nil
  local hideGroup=false
- if showBars then
+ if sample then
+  profile=Frame.presentation(p,flags)
+  Overlay.draw(p,sample,overlayScale(),set,nil,profile)
+ elseif showBars then
   local state=Frame.state(p)
   if state then
    local drawn=Overlay.draw(p,state,overlayScale(),set,results,profile)

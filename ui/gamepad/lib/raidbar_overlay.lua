@@ -134,6 +134,7 @@ function M.cards(state,appearance,profile,visibility)
   end
   list=filtered
  end
+ if state.simulation then state.emptySlots,state.filtered=grouped and showEmpty,#list==0 end
  if grouped then
   local groups={};for g=0,12 do groups[g]={}end
   for _,row in ipairs(list)do local g=row.group or 0;if groups[g]then table.insert(groups[g],row)end end
@@ -251,6 +252,7 @@ local function interact(p,state,tile,hp,x,y,w,h,readiness,enabled,tooltips)
  local pet=tile.pets and tile.pets[1]
  ui.SetCursorScreenPos(x,y)
  local hit=ui.InvisibleButton(data.button,w,h)
+ if state.simulation then state.simulation.dragItem();return false end
  if clicked(data.button,hit,enabled,pet) and not manageClick(p,state,row,ui.GetIO()) and data.online then
   target(p,state,row,pet and pet.row)
  end
@@ -519,6 +521,7 @@ function M.draw(p,state,scale,set,readiness,profile,managed)
  end
  w=math.min(io.width,math.max(100*scale,w));h=math.min(io.height,math.max((appearance and 20 or 100)*scale,h))
  x=math.max(0,math.min(x,io.width-w));y=math.max(0,math.min(y,io.height-h))
+ if state.simulation then x,y=state.simulation.place(p,set,x,y,w,h,io,scale) end
  ui.SetNextWindowPos(x,y,edit and ui.Cond.Appearing or ui.Cond.Always)
  ui.SetNextWindowSize(w,h,edit and ui.Cond.Appearing or ui.Cond.Always)
  local alpha=(s.background or 80)/100

@@ -13,6 +13,8 @@ local Overlay=dofile("lib/raidbar_overlay.lua")
 Overlay.profiles=Profiles
 Overlay.managed=Managed
 local Preview=dofile("lib/raidbar_preview.lua")
+local Simulation=Preview.simulation
+Panel.simulation=Simulation
 local readDraft,draftAction,draftProfile=dofile("lib/raidbar_draft.lua").create(Profiles,Panel,Frame)
 local function set(p,key,value)
  local r=p.raidbars("set",key,value)
@@ -52,7 +54,7 @@ local function drawPreview(_,_,_,context)
   profile,encoded=draftProfile(draft)
   s=draft.draft
  end
- return Preview.draw(context,s,profile,Profiles,Overlay,Managed.scale() or context.scale,encoded)
+ return Preview.draw(context,s,profile,Profiles,Overlay,Managed.scale() or context.scale,encoded,flags&2~=0)
 end
 Managed.registerSettings(drawDesign,function()
  local p,state,flags=settingsState()
@@ -78,7 +80,8 @@ end)
 local Ready=Overlay.ready
 local managerStatus={available=1,in_zone=1,in_raid=1,manager_supported=1}
 ui.window("Bastion Raid Bars",function()
- local p,flags,useLegacy=Frame.status()
+ local p,flags,useLegacy=Frame.status(Simulation.active)
+ local sample=Simulation.frame(Frame,p,flags)
  ManagerActions.sync(p,flags&11==11 and managerStatus or nil)
  local inRaid=flags&2~=0
  local ready=Ready.read((inRaid or useLegacy or BASTION_UI.raid_ready_check) and p)
@@ -99,7 +102,9 @@ ui.window("Bastion Raid Bars",function()
  local results=(showBars or showReady) and Ready.results(ready) or nil
  local hideGroup=false
  local owner
- if showBars then
+ if sample then
+  Overlay.draw(p,sample,nil,set,nil,Frame.presentation(p,flags),Managed.read())
+ elseif showBars then
   local state=Frame.state(p)
   if state then
    local drawn
