@@ -1,6 +1,6 @@
 # Changes
 
-## Unreleased
+## 1.3.2
 
 - Fixed `/raidbars on`, `off`, `toggle`, `status` and other raid bar commands that could
   fail silently. Switching the bars on or off now confirms the setting in chat.

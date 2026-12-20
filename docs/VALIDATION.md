@@ -1,5 +1,15 @@
 # Bastion validation
 
+## 1.3.2
+
+- All 45 Windows x64 suites passed. The native Hailstone host reproduced the silent
+  command failure with the 1.3.1 DLL. In 1.3.2, `/raidbars on`, `off`, `toggle` and
+  `status` worked in isolated profiles.
+- Modern and Gamepad drew 72 simulated members and updated the bars after a health
+  change. The overlay hid on leaving the raid and returned on rejoining. Modern's
+  **Show raid bars** and **Apply draft** displayed 43 simulated members from a fresh
+  profile. Live server behavior remains unverified.
+
 ## 1.3.1
 
 - All 45 Windows x64 suites passed. The Modern Unit Frame Manager fixture now returns a
