@@ -151,6 +151,11 @@ On Modern, `/raidbars`, the Bastion menu, and **Raid frame settings** in a raid 
 open **Unit Frame Manager → Bastion Raid Bars → Design** on clients with native add-on frames.
 Adjust pets, classes, presets and visibility in the inspector. **Apply draft** saves these with the layout.
 **Discard draft** restores the saved choices. Raid management commands still act immediately.
+To enable the overlay, check **Visibility → Show raid bars** and click **Apply draft**.
+The bars appear while you are in a raid, subject to your visibility rules. You can also use
+`/raidbars on` or `/raidbars off` to save immediately and `/raidbars status` to check the setting.
+If you change the saved preferences while editing a draft, discard the stale draft before editing again.
+
 Use **Arrange** for position and attachments. Drag a card to move an unlocked frame or use Alt-right-click
 for the HUD menu. Return to the manager to recover a hidden or click-through frame. Enable **Use manager
 geometry** to use the manager's frame size and subgroup columns with the selected Bastion layout.

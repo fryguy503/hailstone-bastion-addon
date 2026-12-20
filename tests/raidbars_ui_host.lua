@@ -10,7 +10,12 @@ function H.new(root,pack,check,plugin)
  local windowFlags={None=0,NoTitleBar=1,NoResize=2,NoMove=4,NoScrollbar=8,NoScrollWithMouse=16,
   NoCollapse=32,AlwaysAutoResize=64,NoBackground=128,NoSavedSettings=256,MenuBar=1024,
   NoFocusOnAppearing=4096,NoDecoration=1|2|8|32,NoInputs=512|262144|524288,NoBringToFrontOnFocus=8192}
- BASTION_UI={};BASTION_FRAME_PLUGIN=nil;eq=setmetatable({Plugin=function(name)check(name=="bastion","Unexpected plugin");return plugin end},{__index=function(_,name)error("Unexpected action API "..name)end})
+ BASTION_UI={};BASTION_FRAME_PLUGIN=nil
+ eq=setmetatable({Plugin=function(name)
+  check(name=="bastion","Unexpected plugin")
+  -- Hailstone creates a new table for each lookup of the same plugin owner.
+  return setmetatable({owner="plugin:bastion"},{__index=plugin})
+ end},{__index=function(_,name)error("Unexpected action API "..name)end})
  local canonical=assert(loadfile(root.."/tests/host_ui_api_mock.lua"))()(eq,check)
  ui={Col=enum,StyleVar=enum,TableFlags=enum,TableColumnFlags=enum,Cond={Always=1,Appearing=2,FirstUseEver=3},WindowFlags=windowFlags,Mouse={Left=0},window=function(name,fn)h.windows[name]=fn end,
   GetIO=function()return h.io end,GetTime=function()return h.time end,GetFrameCount=function()return h.frameNumber end,

@@ -5,17 +5,17 @@ do
  local module=dofile(root.."/ui/modern/lib/raidbar_draft.lua")
  local panel,settings,profile={}, {show_pets=0,threshold=33}, {}
  local rev,fail,commands=4,false,{}
- local plugin={raidbars=function(op,revision,fields,rp)
+ local plugin={owner="plugin:bastion",raidbars=function(op,revision,fields,rp)
   if op=="presentation" then return "RP1|l=1" end
   commands[#commands+1]={op,revision,fields,rp}
   if fail then return {ok=0,error="fixture failure"} end
   rev=rev+1
   return {ok=1,revision=rev}
  end}
- local edited
+ local edited,current,available=nil,plugin,1
  local read,action=module.create({resetDesign=function()edited=nil end,
   designProfile=function()return profile,edited end},panel,
-  {status=function()return plugin,(rev<<4)|1 end,invalidate=function()end})
+  {status=function()return current,(rev<<4)|available end,invalidate=function()end})
  local function request(verb,serial)return action(nil,nil,nil,{action=verb,serial=serial or 1})end
  local function edit()
   local d=read(1,plugin,{settings=settings},profile,rev,1)
@@ -26,6 +26,16 @@ do
  edit()
  check(request("status") and #commands==0 and settings.threshold==33,"inline preferences leaked before Apply")
  check(request("discard") and not request("status") and not edited,"discard retained profile changes")
+ edit()
+ current=nil
+ check(not request("apply") and #commands==0,"Missing plugin accepted a draft")
+ current={owner="script:bastion",raidbars=plugin.raidbars}
+ check(not request("apply") and #commands==0,"A different owner accepted the draft")
+ current,available=plugin,0
+ check(not request("apply") and #commands==0,"Unavailable raid settings accepted a draft")
+ available,rev=1,rev+1
+ check(not request("apply") and #commands==0,"A stale draft overwrote newer preferences")
+ request("discard")
  edit()
  fail=true
  check(not request("apply") and request("status"),"failed Apply discarded the draft")
@@ -448,6 +458,65 @@ do
   "Mana visibility included unrelated raid controls or lost its observation switch")
  context.element="health";h.frame("Design")
  check(not next(h.rendered) and #writes==2,"Health design ran unrelated native raid setting actions")
+ h.restore()
+end
+
+do
+ local state={available=1,in_zone=1,in_raid=0,settings={enabled=0}}
+ local revision,writes=91,{}
+ local h=Host.new(root,"modern",check,{
+  raidbar_flags=function()return (revision<<4)|1 end,
+  raidbars=function(op,expected,fields,layout)
+   if op=="state" then return state end
+   if op=="presentation" then return "" end
+   check(op=="apply" and expected==revision,"Unexpected raid settings write")
+   writes[#writes+1]={fields=fields,layout=layout}
+   revision=revision+1
+   return {ok=1,revision=revision}
+  end,
+ })
+ local context={element="Frame",tab="Visibility",serial=1,settings={}}
+ local sections={}
+ hs={UI=setmetatable({extensions={RegisterSection=function(_,slot,_,_,draw)
+  sections[slot]=draw
+  return slot
+ end}},{__index=hs.UI})}
+ ui.managed_frame_register=function()return true end
+ ui.managed_frame_settings=function()return{}end
+ ui.managed_frame_open=function()return true end
+ ui.managed_frame_hud=function()end
+ h.load("raidbars.lua")
+ h.windows.Design=function()sections["addon.design"](nil,nil,nil,context)end
+ local function request(action)
+  context.action=action
+  return sections["addon.draft"](nil,nil,nil,context)
+ end
+ h.frame("Design")
+ h.boxes["Show raid bars##rb:enabled"]=true
+ h.frame("Design")
+ check(request("status") and #writes==0,"Visibility checkbox did not stage the change")
+ h.frame("Design")
+ local ok,reason=request("apply")
+ check(ok,reason)
+ check(#writes==1 and writes[1].fields=="enabled=1" and not writes[1].layout,
+  "Apply did not save Show raid bars alone across frames")
+ state.settings.enabled=1
+ context.serial=2
+ h.frame("Design")
+ check(not request("status"),"A new draft kept the previous visibility change")
+ h.boxes["Show raid bars##rb:enabled"]=false
+ h.frame("Design")
+ context.tab="Layout"
+ ui.CollapsingHeader=function(label)return label=="Raid layout profiles##rb-design"end
+ h.boxes["Auto-select by raid size"]=true
+ h.frame("Design")
+ check(request("status") and request("apply") and writes[2].fields=="enabled=0"
+  and writes[2].layout:find("|a=1",1,true),"Visibility and layout did not apply together")
+ check(request("rollback") and writes[3].fields=="enabled=1" and writes[3].layout=="",
+  "Failed manager save did not restore both visibility and layout")
+ h.frame("Design")
+ check(request("status") and request("apply") and writes[4].layout==writes[2].layout,
+  "Retry after rollback lost the staged layout")
  h.restore()
 end
 

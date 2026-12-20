@@ -1,5 +1,11 @@
 # Changes
 
+## Unreleased
+
+- Fixed a false “Raid preferences changed” warning when applying **Show raid bars** or
+  other edits in Modern’s Unit Frame Manager. If another add-on fails to save, Bastion
+  restores the previous visibility and layout and keeps your edits for another try.
+
 ## 1.3.0
 
 - On supported clients, Bastion requests a shared default of 1,000 add-on UCS messages per

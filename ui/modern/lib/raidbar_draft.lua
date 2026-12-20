@@ -26,11 +26,11 @@ function M.create(Profiles,Panel,Frame)
  end
  local function read(serial,p,state,config,revision,scale)
   if not draft or draft.serial~=serial then reset() end
-  if draft and draft.revision~=revision and not draft.changed then reset() end
+  if draft and draft.liveRevision~=revision and not draft.changed then reset() end
   if not draft then
    local source=state.preferences or state.settings
    draft={serial=serial,live=p,staged=true,draft=copy(source),base=copy(source),
-    config=config,revision=revision,version=0}
+    config=config,revision=revision,liveRevision=revision,version=0}
    local d=draft
    d.raidbars=function(action,key,value,...)
     if action~="set" then return p.raidbars(action,key,value,...) end
@@ -62,19 +62,21 @@ function M.create(Profiles,Panel,Frame)
   local undo=ctx.action=="rollback"
   if not undo and ctx.action~="apply" then return false,"Unknown draft operation." end
   local p,flags=Frame.status(true)
-  if p~=d.live or flags&1==0 or flags>>4~=d.revision then
+  -- Plugin lookups return fresh tables across frames. The owner tag stays stable.
+  if not p or p.owner~=d.live.owner or flags&1==0 or flags>>4~=d.liveRevision then
    return false,"Raid preferences changed. Discard this draft and try again."
   end
   local changes=fields(d,undo)
   local result
   if encoded then
    if not undo then d.previous=p.raidbars("presentation") end
-   result=p.raidbars("apply",d.revision,changes,undo and d.previous or encoded)
-  else result=p.raidbars("apply",d.revision,changes) end
+   result=p.raidbars("apply",d.liveRevision,changes,undo and d.previous or encoded)
+  else result=p.raidbars("apply",d.liveRevision,changes) end
   if not result or result.ok~=1 then
    return false,result and result.error or "Could not save raid preferences."
   end
-  d.revision=result.revision
+  -- Keep the editor's source revision fixed so rollback and retry retain the staged layout.
+  d.liveRevision=result.revision
   Frame.invalidate()
   return true
  end
