@@ -7,7 +7,7 @@ local localCommands={
   {name="/bastion",help="Open the Bastion hub. /bastion tools | settings | commands selects a page."},
   {name="/citadel",help="Alias for /bastion. /cit also opens the same hub."},
   {name="/follow",help="Follow your target. /follow on | off | distance <1-50>; /follow citadel on | off; /follow citadel cancel on | off.",tool="citadel_follow"},
-  {name="/raidbars",help="Open Bastion Raid Bars settings. /raidbars help lists shortcut options.",tool="raidbars"},
+  {name="/raidbars",help="Open Raid Bar Settings. Use /raidbars on to show the overlay in a raid, /raidbars off to hide it and /raidbars status to check it.",tool="raidbars"},
   {name="/faction",help="Toggle faction standings. /faction <partial name> searches the complete faction catalog.",tool="faction"},
   {name="/outputfile faction",help="Export all fresh faction standings. Optional quoted filename: /outputfile faction \"My Factions\". Files go to the addon settings exports folder."},
   {name="/dzmanager",help="Open saved expeditions. /dzmanager add | remove | list [name] manages delegates; saved and resume preserve the server shortcuts.",tool="dz"},

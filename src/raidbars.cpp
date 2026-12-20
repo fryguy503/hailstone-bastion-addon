@@ -598,7 +598,7 @@ bool Adapter::sample(RosterState& roster,std::vector<Row>& rows,bool refresh_pet
         return false;
     };
     roster = {};
-    HailstonePlayer player{};player.size=sizeof(player);
+    HailstonePlayer player{};
     if (!in_zone_ || !HAILSTONE_HOST_HAS(host_,get_raid_data_bulk) || !observe_player(player)) return unavailable();
     load_settings();
     if (!raid::read_into(host_,snapshot_)) return unavailable();
@@ -671,6 +671,7 @@ bool Adapter::sample(RosterState& roster,std::vector<Row>& rows,bool refresh_pet
     return true;
 }
 bool Adapter::observe_player(HailstonePlayer& player) const {
+    player.size=sizeof(player);
     return selected_ && HAILSTONE_HOST_HAS(host_,get_player) &&
         host_->get_player(host_->host,&player) && player.size>=offsetof(HailstonePlayer,in_zone)+sizeof(player.in_zone) &&
         player.in_zone && player.game_state==GAMESTATE_INGAME;
@@ -687,7 +688,7 @@ bool Adapter::select(const std::vector<Row>& rows,std::uint32_t id,std::uint64_t
     if (intent!="target" && !intent.empty() && intent!="cycle") return false;
     if (intent=="cycle" && (!settings_.get("combine_pets") || found->pet || found->pets.empty() ||
         found->pets.front().spawn_id!=pet_id || found->pets.front().incarnation!=pet_incarnation)) return false;
-    HailstonePlayer player{};player.size=sizeof(player);
+    HailstonePlayer player{};
     if (intent!="target" && settings_.get("combine_pets") && !found->pet && !found->pets.empty() &&
         observe_player(player) && player.target_id==id) {
         const auto& pet=found->pets.front();
@@ -714,7 +715,7 @@ int Adapter::flags_callback(void* self,const HailstoneArgs* args,HailstoneOut* o
     return services::guarded_ui(owner.host_, [&] {
         const auto* host=owner.host_;
         if (!HAILSTONE_HOST_HAS(host,out_value)) return 0;
-        HailstonePlayer player{};player.size=sizeof(player);
+        HailstonePlayer player{};
         const bool observing=owner.in_zone_ && owner.observe_player(player);
         const bool available=observing && HAILSTONE_HOST_HAS(host,get_raid_data_bulk);
         const bool in_raid=observing && player.in_raid;
@@ -832,7 +833,7 @@ int Adapter::ui(const HailstoneArgs* args,HailstoneOut* out){
     const auto op=arg(0);if(op.kind!=HAILSTONE_STRING||!op.s)return 0;
     const auto operation=bounded(op.s,17);
     if (operation=="apply" || operation=="set" || operation=="presentation_set" || operation=="presentation") {
-        HailstonePlayer player{};player.size=sizeof(player);
+        HailstonePlayer player{};
         const bool scoped=in_zone_ && observe_player(player);
         if (scoped) load_settings();
         if (operation=="presentation") {
@@ -881,7 +882,7 @@ int Adapter::ui(const HailstoneArgs* args,HailstoneOut* out){
         return 1;
     }
     if(operation=="status"){
-        HailstonePlayer player{};player.size=sizeof(player);
+        HailstonePlayer player{};
         const bool available=HAILSTONE_HOST_HAS(host_,get_raid_data_bulk)&&observe_player(player);
         if(available)load_settings();
         if(!available||!player.in_raid){clear_roster();finish_management();}
@@ -1028,15 +1029,25 @@ bool Adapter::command(std::string_view args) {
         return true;
     }
     HailstonePlayer player{};
-    if(!in_zone_ || !observe_player(player))return false;
+    if(!in_zone_ || !observe_player(player)){say("Enter the world before using raid bar commands.");return false;}
     if(args=="status"){
-        RosterState roster{};auto& rows=rows_scratch_;if(!sample(roster,rows))return false;
-        say(std::string("Raid bars ")+(settings_.get("enabled")?"on":"off")+", "+std::to_string(roster.count)+" raid members, "+std::to_string(rows.size())+" displayed rows; unknown resources remain unavailable.");return true;
+        if(!player.in_raid){
+            load_settings();
+            finish_management();
+            say(settings_.get("enabled")?"Raid bars on. You are not in a raid.":"Raid bars off. You are not in a raid.");
+            return true;
+        }
+        RosterState roster{};auto& rows=rows_scratch_;
+        if(!sample(roster,rows)){say("Raid roster unavailable.");return false;}
+        const std::string status=settings_.get("enabled")?"Raid bars on":"Raid bars off";
+        say(status+", "+std::to_string(roster.count)+" raid members, "+std::to_string(rows.size())+" rows before UI visibility rules.");
+        return true;
     }
     if(args=="font"||args.starts_with("font ")){say("Raid bars use the active Hailstone UI font and scale.");return true;}
     load_settings();
     auto next=editable_settings();bool okay=false;
-    if(args=="on"||args=="off"||args=="toggle")okay=next.set("enabled",args=="toggle"?!next.get("enabled"):args=="on"?1:0);
+    const bool toggle_overlay=args=="on"||args=="off"||args=="toggle";
+    if(toggle_overlay)okay=next.set("enabled",args=="toggle"?!next.get("enabled"):args=="on"?1:0);
     else if(args.starts_with("priority "))okay=next.set_priority(args.substr(9));
     else if(args.starts_with("set ")) {
         args.remove_prefix(4);const auto split=args.find(' ');
@@ -1076,6 +1087,10 @@ bool Adapter::command(std::string_view args) {
     }
     if(!okay){say("Raid bar command was not understood. Use /raidbars help.");return false;}
     if(!commit(std::move(next))){say(error_);return false;}
+    if(toggle_overlay){
+        if(preferences_.get("enabled"))say(player.in_raid?"Raid bars on.":"Raid bars on. You are not in a raid.");
+        else say(settings_.get("manage")?"Raid bars will turn off when raid management ends.":"Raid bars off.");
+    }
     return true;
 }
 } // namespace bastion::raidbars

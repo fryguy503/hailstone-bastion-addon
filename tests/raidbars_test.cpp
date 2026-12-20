@@ -27,6 +27,7 @@ HailstoneValue boolean(bool value){HailstoneValue out{};out.kind=HAILSTONE_BOOL;
 struct Host {
     PluginHostApi api{};HailstonePlayer player{};std::vector<HS_BulkRaidData> members;std::map<std::uint32_t,HailstoneSpawn> actors;
     unsigned selected=0,moved=0;std::uint32_t selected_id=0;bool active=true,native_moves=true;std::vector<std::string> commands;
+    std::string message;
     std::int32_t last_destination=0;
     bool truncated_roster=false, extended_record=false;
     std::uint32_t capabilities=HAILSTONE_CAP_READ|HAILSTONE_CAP_CHAT;
@@ -58,7 +59,11 @@ struct Host {
                 actors.emplace(id,actor);
             }
         }
-        api.get_player=[](void* h,HailstonePlayer* out){*out=static_cast<Host*>(h)->player;return 1;};
+        api.get_player=[](void* h,HailstonePlayer* out){
+            if(!out || out->size!=sizeof(*out))return 0;
+            *out=static_cast<Host*>(h)->player;return 1;
+        };
+        api.write_chat=[](void* h,const char* line,std::uint32_t){static_cast<Host*>(h)->message=line;};
         api.get_raid_data_bulk=[](void* h,unsigned char* out,std::int32_t size) -> std::int32_t {
             auto& fixture=*static_cast<Host*>(h);++fixture.roster_reads;
             HS_BulkRaidHeader header{};
@@ -159,6 +164,37 @@ void settings_directory_lifetime(){
     std::filesystem::remove_all(fixture.path);
     check(set(63)&&contents(first_file)==first&&contents(fixture.path/"raidbars.cfg").find("threshold=63\n")!=std::string::npos,
           "explicit save did not recreate a removed profile directory");
+    adapter.shutdown();
+}
+void overlay_commands(){
+    Host fixture;bastion::raidbars::Adapter adapter;
+    adapter.set_host(&fixture.api);adapter.initialize();adapter.peer(true);adapter.game_state(GAMESTATE_INGAME);
+    check((fixture.flags()&7)==3,"raid bars started enabled");
+    check(adapter.command("on") && fixture.message=="Raid bars on." && (fixture.flags()&7)==7,
+          "/raidbars on did not enable the live overlay");
+    check(adapter.command("status") && fixture.message.starts_with("Raid bars on, 3 raid members, 3 rows"),
+          "status did not report enabled raid bars and the roster");
+    check(adapter.command("manage on") && adapter.command("off") && (fixture.flags()&7)==7 &&
+          fixture.message=="Raid bars will turn off when raid management ends.","management override was not explained");
+    check(adapter.command("manage off") && (fixture.flags()&7)==3,"management did not restore the saved switch");
+    check(adapter.command("on") && adapter.command("off") && fixture.message=="Raid bars off." &&
+          (fixture.flags()&7)==3,"/raidbars off left the overlay enabled");
+    fixture.player.in_raid=0;fixture.active=false;
+    check(adapter.command("toggle") && fixture.message=="Raid bars on. You are not in a raid." &&
+          (fixture.flags()&7)==1,"toggle showed raid bars outside a raid");
+    fixture.message.clear();
+    const auto reads=fixture.roster_reads;
+    check(adapter.command("status") && fixture.message=="Raid bars on. You are not in a raid." && fixture.roster_reads==reads,
+          "status did not explain why the enabled overlay was hidden");
+    adapter.shutdown();adapter.initialize();adapter.peer(true);adapter.game_state(GAMESTATE_INGAME);
+    fixture.player.in_raid=1;fixture.active=true;
+    check((fixture.flags()&7)==7,"joining a raid did not honor the saved toggle");
+    fixture.truncated_roster=true;
+    check(!adapter.command("status") && fixture.message=="Raid roster unavailable.",
+          "unreadable roster looked like a hidden frame");
+    adapter.begin_zone();
+    check(!adapter.command("off") && fixture.message=="Enter the world before using raid bar commands." &&
+          (fixture.flags()&7)==0,"command changed settings while zoning");
     adapter.shutdown();
 }
 void status_polling(){
@@ -797,7 +833,7 @@ int main(){try{
     const auto reloaded=fixture.call({text("state")}).fields["settings"];
     check(reloaded.fields.at("threshold").integer==45&&reloaded.fields.at("hide_group").integer==1,"character preferences did not reload");
     adapter.peer(false);check(fixture.call({text("state")}).fields["available"].integer==0,"peer retirement retained roster admission");
-    adapter.shutdown();manager_requests();stock_manager_requests();status_polling();display_polling();
+    adapter.shutdown();manager_requests();stock_manager_requests();overlay_commands();status_polling();display_polling();
     vital_deltas();presentation_persistence();settings_directory_lifetime();
     staged_preferences();observations_and_pet_targets();
 #ifdef _WIN32

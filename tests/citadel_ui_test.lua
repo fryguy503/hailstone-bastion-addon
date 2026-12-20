@@ -182,6 +182,8 @@ for _,pack in ipairs({"modern","gamepad"})do
   clicks["Send command"]=true;frame();check(#sendCalls==1 and sendCalls[1][1]=="send"and sendCalls[1][2]=="cmd001"and sendCalls[1][3]=='MiXeD "Value Case"',"explicit send lost exact arguments")
   clicks["Prepare command"]=true;frame();changes["Command arguments"]="Changed";clicks["Send command"]=true;frame();check(#sendCalls==1,"changed arguments reused prepared command")
   changes["Command arguments"]="bad\nsecond";clicks["Prepare command"]=true;frame();clicks["Send command"]=true;frame();check(#sendCalls==1,"multiline command prepared")
+  changes["Search commands and help"]="/raidbars on";pick="##command:/raidbars";frame()
+  check(options==1 and table.concat(texts," "):find("/raidbars status",1,true),"raid overlay command help missing")
   changes["Search commands and help"]="/petgear";pick="##command:/petgear";frame();check(options>=1,"local command reference missing")
   clicks["Open command tool"]=true;frame();check(calls[#calls][1]=="open"and calls[#calls][2]=="petinventory"and #sendCalls==1,"local tool sent server command")
   changes["Search commands and help"]="Open the pet inventory window.";pick="##command:/petinv";frame()

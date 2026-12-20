@@ -1,5 +1,10 @@
 # Changes
 
+## Unreleased
+
+- Fixed `/raidbars on`, `off`, `toggle`, `status` and other raid bar commands that could
+  fail silently. Switching the bars on or off now confirms the setting in chat.
+
 ## 1.3.1
 
 - Fixed a false “Raid preferences changed” warning when applying **Show raid bars** or
