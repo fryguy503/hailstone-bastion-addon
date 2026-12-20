@@ -9,8 +9,15 @@ integration was reference material; the standalone addon does not link it or req
 - **Personal marks** follow Citadel's named local icons. Reassigning a symbol moves it, and
   changing a target's symbol replaces the previous one. A mark belongs to the exact spawn
   in the current zone. Bastion's `/targetmark` looks up only personal symbols. Citadel also
-  searched shared marks first. Shared custom symbols and numeric leadership commands remain
-  separate from this feature.
+  searched shared marks first. The private and shared icon bars move independently.
+- **Shared marks** use Bastion's NPM1 zone messages on `0x7d1c`. The server selects group
+  or raid for each request. A snapshot resets the current scope and assignments follow
+  one by one. A shared symbol overrides the private symbol on that plate while retaining
+  the private assignment. Stock numeric leadership commands are unchanged.
+  The server permits any non-raid group member to mark. The add-on limits the bar and
+  `/smark` to the group leader and main assist. Raid membership takes precedence. The
+  roster identifies raid leaders, main assists and delegated markers. Bastion presents
+  a delegated raid manager as a leader to that player. Clicks recheck the role and audience.
 - **NPC indicators** use the zone server's independent NPA1 awareness and NPS1 effect snapshots
   on `0x7d1d`. Detection sets the eye. Engagement alone leaves it off. The effect bits indicate
   mez and pacify independently. The add-on observes the packets, binds each NPC to its current
@@ -124,6 +131,6 @@ Decorative cutout textures retain a mesh-footprint limitation; actor bodies are 
   timing, 72-member raids and physical controller use still need gameplay acceptance.
 - Map restrictions are consistent UI policy, not a security boundary over server-sent spawn data.
 
-Sentinel and nameplate rendering are provided elsewhere. Item Search is not
+Sentinel and base nameplate rendering are provided elsewhere. Item Search is not
 included. Ordinary achievements/rewards, expedition information, tribute and target buffs reuse
 Hailstone's existing systems rather than introducing duplicate server implementations.

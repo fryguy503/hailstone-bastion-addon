@@ -21,7 +21,8 @@ See [SDK compatibility](sdk/README.md).
 | Citadel song twisting | Song-gem queues, one-shot interruptions, hold, resume, timing controls and the `Twist` data object. Quiet messages and non-bard use are character settings; native casting permissions still apply. |
 | Camping | Use `/camp` for the ordinary countdown. The public build has no fast-camp popup service. |
 | Corpse visibility | **Settings → Corpses** or `/hidecorpse` uses Hailstone's character preference. The updated client supports **Always hide**, which also hides your own corpse and corpses that appear later. |
-| Personal marks | Mark your current target with `/pmark skull`. Use `/targetmark skull` to select that same actor again. Only you see the mark. |
+| Personal marks | Toggle the private icon bar with `/pmark bar`. Mark your target with a click or `/pmark skull`, then select it again with `/targetmark skull`. |
+| Shared marks | Toggle the cyan icon bar with `/smark bar`. Leaders and main assists can share symbols with their group or raid. |
 | Right-click merchant selling | **Off by default.** A deliberate inventory right-click while shopping sells the whole stack using Bastion's protocol. Occupied cursor, bags, unrelated slots and invalid merchant contexts retain the host's guarded behavior. |
 | Maps | **Map controls → Bastion filters** selects group members, raid names, NPCs, merchants, other players and corpses. Tracking permissions and Citadel's reduced planar NPC/corpse range apply. On compatible Hailstone clients, Find lists NPCs marked findable by Bastion and requests the server's path. Older clients keep NPC Find disabled. The latest client can also draw a guide to your current target or a selected Bazaar trader. Self, terrain, labels, pins and other-server stock preferences are preserved. Ordinary unrelated players remain unnamed. |
 | Raid bars | Nine layouts for up to 72 members, automatic layouts by raid size, visibility rules, class colors and role markers, known resource bars, pets, targeting, and raid management. Both UI packs save layouts per character. |
@@ -66,6 +67,11 @@ measured costs and remaining live acceptance limits.
 
 ### Personal marks
 
+Type `/pmark bar` to show eight private icons. Click an icon to mark the current target.
+Drag any icon to position the row. Repeat `/pmark bar` to hide it without removing any marks.
+Modern and Gamepad remember each bar's position per character. Both bars start off at
+character login and stay enabled across zone changes.
+
 Select a player, NPC, pet or mercenary, then type `/pmark skull`. After changing targets,
 `/targetmark skull` selects the marked actor again using the usual targeting rules.
 Citadel's `/nameplates mark skull` and `/nameplates targetmark skull` work too.
@@ -80,6 +86,22 @@ raid marks are independent.
 Icons appear above visible standard and custom nameplates in Modern and Gamepad on
 clients with nameplate overlay support. Older clients can still select personal marks
 with `/targetmark` and report when icons are unavailable.
+
+### Shared marks
+
+Use `/smark bar` to toggle a second row with cyan rims. You can enable it while solo.
+It appears when you become a group leader or main assist and hides when you lose the role.
+In a raid, only raid roles count. Raid leaders, delegated managers, raid main assists and
+delegated raid markers can use it. Hover over an icon to see who will receive it.
+
+Click a cyan icon or type `/smark skull` to mark a living player, NPC or pet for your group or
+raid. The same eight symbols are available. Use `/smark clear` on the target or `/smark clearall`
+to remove all shared symbols. Citadel's `/nameplates markshared skull` also works.
+Bastion confirms shared changes on the server and can drop requests less than 100 ms apart.
+Recipients can see confirmed marks with both bars hidden.
+
+If a target has both kinds of mark, the shared icon takes precedence until cleared.
+Your private assignment and `/targetmark` still work. Stock numbered marks are separate.
 
 ### Follow and waypoints
 

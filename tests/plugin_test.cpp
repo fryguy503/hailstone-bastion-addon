@@ -18,6 +18,8 @@ using namespace citadel_test;
 struct HailstoneArgs { std::vector<HailstoneValue> values; };
 struct HailstoneOut {
     std::string key,panel,status,checksum;
+    std::vector<std::string> icon_names;
+    unsigned shapes=0;
     std::int64_t scalar=-1;
     bool shown=false,requires_reconnect=false,legacy_submitted=false,accepted=false;
 };
@@ -95,8 +97,9 @@ int main() { try {
     check(hooks->command_line("/twist 1 2")==nullptr && hooks->command_line("/fastcamp")==nullptr,
           "server-specific song or camp commands activated before announcement");
     check(hooks->command_line("/hcl")==nullptr,"corpse shortcut activated before a Bastion announcement");
-    check(!hooks->command_line("/pmark skull") && !hooks->command_line("/nameplates mark skull") &&
-          !hooks->command_line("/targetmark skull"),"personal marks activated outside Bastion");
+    check(!hooks->command_line("/pmark skull") && !hooks->command_line("/pmark bar") && !hooks->command_line("/nameplates mark skull") &&
+          !hooks->command_line("/targetmark skull") && !hooks->command_line("/smark bar") &&
+          !hooks->command_line("/smark skull"),"marks activated outside Bastion");
     check(hooks->command_line("/petinv")==nullptr,"pet inventory shortcut activated before a Bastion announcement");
     check(hooks->command_line("/ej")==nullptr && hooks->command_line("/journal")==nullptr,
           "Expedition Journal aliases activated before a Bastion announcement");
@@ -257,6 +260,8 @@ int main() { try {
     h.api.out_begin_table=[](void*,HailstoneOut*) {}; h.api.out_begin_array=[](void*,HailstoneOut*) {}; h.api.out_end=[](void*,HailstoneOut*) {};
     h.api.out_key=[](void*,HailstoneOut* out,const char* key) { out->key=key; };
     h.api.out_value=[](void*,HailstoneOut* out,const HailstoneValue* value) {
+        if(out->key=="name" && value->kind==HAILSTONE_STRING) out->icon_names.emplace_back(value->s);
+        if(out->key=="color" && value->kind==HAILSTONE_INT) ++out->shapes;
         if(out->key.empty() && value->kind==HAILSTONE_INT) out->scalar=value->i;
         if(out->key=="panel" && value->kind==HAILSTONE_STRING) out->panel=value->s;
         if(out->key=="shown" && value->kind==HAILSTONE_BOOL) out->shown=value->i!=0;
@@ -276,6 +281,74 @@ int main() { try {
     constexpr int wake_hints=1<<12, journal_shown=1<<13, possible_warning=1<<14;
     check((visibility()&(wake_hints|journal_shown|possible_warning))==wake_hints,
           "quiet session missing wake hints or marked an idle tool active");
+    {
+        constexpr int bar_shown=1<<15;
+        const auto bar=h.functions.at("mark_bar");
+        const auto press=[&](const char* name,HailstoneOut& out,const char* scope="personal") {
+            HailstoneValue value{}; value.kind=HAILSTONE_STRING; value.s=name;
+            HailstoneValue audience=value; audience.s=scope;
+            HailstoneArgs args{{value,audience}};
+            return bar.fn(bar.self,&args,&out);
+        };
+        const auto packets=h.sent.size(), lines=h.commands.size();
+        HailstoneOut icons, result;
+        check(!(visibility()&bar_shown) && !press("icons",icons),"mark bar started open");
+        hooks->command_line("/targetmark bar");
+        hooks->command_line("/pmark bar extra");
+        check(!(visibility()&bar_shown),"invalid bar command changed visibility");
+        hooks->command_line("/PMARK bAr");
+        check((visibility()&bar_shown) && press("icons",icons),"mark bar did not open without a target");
+        check(icons.icon_names==std::vector<std::string>{"star","sun","moon","diamond","triangle","cross","skull","sword"} &&
+              icons.shapes>=24,"bar did not export the eight icons");
+        h.api.get_player=[](void*,HailstonePlayer* out) {
+            out->spawn_id=7; out->target_id=43; out->in_zone=1; return 1;
+        };
+        h.api.caps=[](void*) { return HAILSTONE_CAP_READ|HAILSTONE_CAP_UI|HAILSTONE_CAP_TARGET|HAILSTONE_CAP_EXTEND; };
+        check(press("skull",result) && !press("clearall",result) && !press("bar",result),
+              "bar failed to restrict clicks to icon names");
+        hooks->command_line("/pmark bar");
+        check(!(visibility()&bar_shown) && !press("star",result),"closed mark bar accepted a stale click");
+        const auto* target=hooks->command_line("/targetmark skull");
+        check(target && std::string_view(target)=="/target id 43 targetable",
+              "bar click did not assign the current target or hiding the bar cleared it");
+        check(h.sent.size()==packets && h.commands.size()==lines,"bar issued a packet or command");
+        hooks->command_line("/pmark clearall");
+        constexpr int group_bar=1<<16;
+        static bool assist=false;
+        h.api.caps=[](void*) { return HAILSTONE_CAP_READ|HAILSTONE_CAP_UI|HAILSTONE_CAP_PACKETS|HAILSTONE_CAP_EXTEND; };
+        h.api.get_player=[](void*,HailstonePlayer* out) {
+            out->spawn_id=7; out->target_id=43; out->in_zone=1; out->in_group=1; return 1;
+        };
+        h.api.parse=[](void*,const char*,char* out,std::size_t size) {
+            const auto* roles=assist?"FALSE TRUE":"FALSE FALSE";
+            if (size<=std::strlen(roles)) return -1;
+            std::memcpy(out,roles,std::strlen(roles)+1);
+            return static_cast<int>(std::strlen(roles));
+        };
+        hooks->command_line("/smark bar");
+        hooks->command_line("/smark skull");
+        check(!(visibility()&group_bar) && !press("skull",result,"group") && h.sent.size()==packets,
+              "ordinary group member could share a mark");
+        assist=true;
+        OnPulse();
+        const auto before_click=h.sent.size();
+        check(std::ranges::none_of(h.sent,[](const auto& sent) { return sent.opcode==0x7d1c; }),
+              "role update sent an unrequested shared mark");
+        check((visibility()&group_bar) && !(visibility()&bar_shown),"group assist did not get the shared bar");
+        check(!press("sun",result,"raid") && !press("sun",result) && press("sun",result,"group"),
+              "shared bar ignored the audience of a click");
+        check(h.sent.size()==before_click+1 && h.sent.back().opcode==0x7d1c && h.sent.back().bytes.size()==16 &&
+              h.sent.back().bytes[6]==std::byte{2} && h.sent.back().bytes[8]==std::byte{43},
+              "group assist click sent the wrong symbol or target");
+        assist=false;
+        press("moon",result,"group");
+        check(h.sent.size()==before_click+1 && !(visibility()&group_bar),"a stale assist role authorized another mark");
+        hooks->command_line("/smark bar");
+        h.sent.resize(packets);
+        h.api.parse=nullptr;
+        h.api.get_player=player_getter;
+        h.api.caps=nullptr;
+    }
     constexpr int pet_inventory_shown=1<<7;
     check(!(visibility()&pet_inventory_shown),"pet inventory started open");
     const auto* petinv=hooks->command_line("/petinv");

@@ -39,7 +39,7 @@ add_library(bastion_core STATIC
   src/saved_expeditions_protocol.cpp src/saved_expeditions_addon.cpp
   src/pet_inventory_protocol.cpp src/pet_inventory_addon.cpp)
 target_sources(bastion_core PRIVATE src/firefell.cpp src/server_commands.cpp src/kinbound.cpp src/item_discovery.cpp src/integrity.cpp
-  src/twist.cpp src/fast_camp.cpp src/waypoint.cpp src/nameplate_status.cpp src/personal_marks.cpp src/mark_icons.cpp
+  src/twist.cpp src/fast_camp.cpp src/waypoint.cpp src/nameplate_status.cpp src/marks.cpp src/mark_icons.cpp src/shared_marks.cpp
   src/gear_score_protocol.cpp src/gear_score_state.cpp src/gear_score_addon.cpp
   src/home_city_protocol.cpp src/home_city_addon.cpp src/raid_ready_check.cpp src/expedition_journal.cpp
   src/tradeskill_plans.cpp
@@ -99,7 +99,7 @@ if(BUILD_TESTING)
   if(_nameplate_status_api)
     set(_nameplate_test nameplate_status)
   endif()
-  foreach(kind IN ITEMS ${_nameplate_test} personal_marks follow_addon raidbars raid_ready_check expedition_journal tradeskill_plans factions saved_expeditions pet_inventory citadel firefell server_commands
+  foreach(kind IN ITEMS ${_nameplate_test} personal_marks shared_marks follow_addon raidbars raid_ready_check expedition_journal tradeskill_plans factions saved_expeditions pet_inventory citadel firefell server_commands
       kinbound item_discovery gear_score gear_score_addon home_city telegraphs telegraphs_geometry telegraphs_adapter integrity character_directory twist fast_camp waypoint)
     add_executable(bastion_${kind}_tests tests/${kind}_test.cpp)
     target_link_libraries(bastion_${kind}_tests PRIVATE bastion_core)
@@ -123,8 +123,8 @@ if(BUILD_TESTING)
   endif()
   find_program(BASTION_LUA NAMES lua5.4 lua54 lua)
   if(BASTION_LUA)
-    foreach(kind IN ITEMS follow raidbars raidbars_layout raidbar_profiles raid_manager map_filters factions saved_expeditions expedition_journal tradeskill_plans pet_inventory citadel home_city gear_score telegraphs host_adapter)
-      if(NOT HAILSTONE_CLIENT_UI_ROOT AND NOT kind MATCHES "^(follow|raidbars|raidbars_layout|raidbar_profiles|raid_manager|map_filters|host_adapter)$")
+    foreach(kind IN ITEMS follow raidbars raidbars_layout raidbar_profiles raid_manager map_filters mark_bar factions saved_expeditions expedition_journal tradeskill_plans pet_inventory citadel home_city gear_score telegraphs host_adapter)
+      if(NOT HAILSTONE_CLIENT_UI_ROOT AND NOT kind MATCHES "^(follow|raidbars|raidbars_layout|raidbar_profiles|raid_manager|map_filters|mark_bar|host_adapter)$")
         continue()
       endif()
       if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/tests/${kind}_ui_test.lua")

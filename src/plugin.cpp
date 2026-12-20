@@ -22,7 +22,7 @@
 #include "fast_camp.h"
 #include "waypoint.h"
 #include "nameplate_status.h"
-#include "personal_marks.h"
+#include "marks.h"
 #include <algorithm>
 #include <chrono>
 #include <cstring>
@@ -59,7 +59,7 @@ bastion::integrity::Adapter integrity;
 bastion::twist::Adapter twist;
 bastion::fast_camp::Adapter fast_camp;
 bastion::Waypoint waypoint;
-bastion::PersonalMarks personal_marks;
+bastion::Marks marks;
 #ifdef HAILSTONE_NAMEPLATE_DETECTS_INVIS
 bastion::NameplateStatus nameplates;
 #endif
@@ -73,14 +73,19 @@ int ui_visibility(void*, const HailstoneArgs*, HailstoneOut* out) noexcept {
         const auto flags = [](const auto& window, int shift) {
             return window.active() ? (window.shown() ? 3 : 1) << shift : 0;
         };
-        // Six pairs (active, shown) followed by optional wake-up hints. Bit 12
-        // distinguishes quiet windows from an older provider with no hints.
+        // Window pairs (active, shown) occupy bits 0-11, wake hints 12-14.
+        // The private row uses bit 15 and the shared row's audience uses bits 16-17.
         const int hints = selected ? (1 << 12) | (journal.shown() ? 1 << 13 : 0) |
                                      (telegraphs.may_warn() ? 1 << 14 : 0) : 0;
         result.number(flags(hub, 0) | flags(factions, 2) | flags(home, 4) |
-                      flags(pets, 6) | flags(expeditions, 8) | flags(tradeskill_plans, 10) | hints);
+                      flags(pets, 6) | flags(expeditions, 8) | flags(tradeskill_plans, 10) | hints |
+                      (marks.shown() ? 1 << 15 : 0) | (static_cast<int>(marks.shared_bar()) << 16));
         return 1;
     });
+}
+
+int ui_mark_bar(void*, const HailstoneArgs* args, HailstoneOut* out) noexcept {
+    return bastion::services::guarded_ui(host, [&] { return marks.bar(args, out); });
 }
 
 int ui_waypoint(void*, const HailstoneArgs*, HailstoneOut* out) noexcept {
@@ -89,13 +94,8 @@ int ui_waypoint(void*, const HailstoneArgs*, HailstoneOut* out) noexcept {
         const bastion::services::Output result{host, out};
         if (!at || !result.valid()) return 0;
         result.begin();
-        for (const auto axis : {0u, 1u}) {
-            result.key(axis == 0 ? "x" : "y");
-            HailstoneValue value{};
-            value.kind = HAILSTONE_FLOAT;
-            value.f = (*at)[axis];
-            host->out_value(host->host, out, &value);
-        }
+        result.real("x", (*at)[0]);
+        result.real("y", (*at)[1]);
         result.end();
         return 1;
     });
@@ -162,7 +162,7 @@ template<class Module, class F> void visit(Module& module, F& operation) noexcep
 }
 template<class F> void each_module(F operation) noexcept {
     visit(waypoint,operation);
-    visit(personal_marks,operation);
+    visit(marks,operation);
 #ifdef HAILSTONE_NAMEPLATE_DETECTS_INVIS
     visit(nameplates,operation);
 #endif
@@ -261,11 +261,13 @@ const char* command_impl(const char* line) {
     if(length>max_line || std::string_view(line,length).find_first_of("\r\n")!=std::string_view::npos) return nullptr;
     std::string_view args(line,length);
     const auto root=lower(word(args));
-    if (root=="/pmark" || root=="/targetmark" || root=="/nameplates") {
-        const auto action = root=="/nameplates" ? lower(word(args)) : root=="/pmark" ? "mark" : "targetmark";
-        if (action!="mark" && action!="targetmark") return nullptr;
+    if (root=="/pmark" || root=="/smark" || root=="/targetmark" || root=="/nameplates") {
+        const auto action = root=="/nameplates" ? lower(word(args)) : root=="/pmark" ? "mark" :
+                            root=="/smark" ? "markshared" : "targetmark";
+        if (action!="mark" && action!="targetmark" && action!="markshared") return nullptr;
         const auto icon = lower(word(args));
-        return personal_marks.command(action=="targetmark", args.empty() ? icon : "");
+        if (action=="markshared") return marks.share(args.empty() ? icon : "");
+        return marks.command(action=="targetmark", args.empty() ? icon : "");
     }
     if(root=="/hcl") return "/hidecorpses looted";
     if(root=="/hca") return "/hidecorpses all";
@@ -377,6 +379,10 @@ int packet(int stream,int direction,HailstonePacket* p) {
         waypoint.outgoing(*p);
     }
     if(!selected || stream!=HAILSTONE_STREAM_ZONE || direction!=HAILSTONE_IN) return 0;
+    if(p->opcode==bastion::shared_marks::opcode) {
+        marks.packet(*p);
+        return 0; // Other nameplate providers may observe shared symbols too.
+    }
 #ifdef HAILSTONE_NAMEPLATE_DETECTS_INVIS
     if(p->opcode==bastion::NameplateStatus::opcode) {
         nameplates.packet(*p);
@@ -401,7 +407,7 @@ HAILSTONE_API uint32_t hailstone_plugin_caps(void) {
 }
 HAILSTONE_API void InitializePlugin(void) noexcept { guarded([] {
     waypoint.set_host(host);
-    personal_marks.set_host(host);
+    marks.set_host(host);
 #ifdef HAILSTONE_NAMEPLATE_DETECTS_INVIS
     nameplates.set_host(host);
 #endif
@@ -415,6 +421,7 @@ HAILSTONE_API void InitializePlugin(void) noexcept { guarded([] {
     home.initialize(); gear.initialize(); telegraphs.initialize(); firefell.initialize(); commands.initialize(); integrity.initialize(); twist.initialize(); fast_camp.initialize();
     if (HAILSTONE_HOST_HAS(host, add_ui_function)) {
         host->add_ui_function(host->host, "ui_visibility", ui_visibility, nullptr);
+        host->add_ui_function(host->host, "mark_bar", ui_mark_bar, nullptr);
         host->add_ui_function(host->host, "waypoint", ui_waypoint, nullptr);
     }
     saw_world_announcement=false;
@@ -428,6 +435,7 @@ HAILSTONE_API void ShutdownPlugin(void) noexcept { guarded([] {
     initialized=false; peer(false);
     if (HAILSTONE_HOST_HAS(host, remove_ui_function)) {
         guarded([] { host->remove_ui_function(host->host, "ui_visibility"); });
+        guarded([] { host->remove_ui_function(host->host, "mark_bar"); });
         guarded([] { host->remove_ui_function(host->host, "waypoint"); });
     }
     each_module([](auto& module) { module.set_host(nullptr); });
@@ -442,7 +450,7 @@ HAILSTONE_API void OnBeginZone(void) noexcept { guarded([] {
 HAILSTONE_API void OnAddSpawn(std::uint32_t) noexcept { raid.invalidate_pets(); }
 HAILSTONE_API void OnRemoveSpawn(std::uint32_t id) noexcept {
     raid.invalidate_pets();
-    guarded([&] { personal_marks.remove(id); });
+    guarded([&] { marks.remove(id); });
 #ifdef HAILSTONE_NAMEPLATE_DETECTS_INVIS
     nameplates.remove(id);
 #endif

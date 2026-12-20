@@ -1,5 +1,17 @@
 # Bastion validation
 
+## Personal and shared mark bars
+
+- All 48 Windows x64 add-on suites passed. The two mark test programs also passed
+  under Clang AddressSanitizer and UndefinedBehaviorSanitizer. Coverage includes
+  malformed NPM1 packets, role changes, scope selection and spawn identity.
+- An offline Hailstone test loaded the DLL and both Lua packs with a synthetic
+  roster and ImGui mouse events. It checked separate saved positions, clicks and
+  drags, losing the group assist role during a click, raid main assist and leader
+  access, and a subgroup leader without raid privileges. A private click emitted
+  no packet. A shared click emitted one request and drew only after a simulated
+  server response. Live server delivery and physical controllers remain untested.
+
 ## Personal marks
 
 - All 46 Windows x64 add-on suites passed, including both UI packs, the command hook,

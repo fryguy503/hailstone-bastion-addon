@@ -1,5 +1,19 @@
 # Performance review
 
+## Mark bars
+
+Both rows share the existing Bastion visibility read and cache one copy of the eight
+icons on first use. A hidden row skips layout, drawing and input. While the shared row
+is enabled, the add-on checks roles every 250 ms and again on a request. Receiving marks
+requires no role scan. The nameplate callback retires when the last mark disappears.
+
+In an isolated Windows Release test with the DLL, Lua and ImGui, the window averaged
+4.9 microseconds hidden, 46.0 with only the private row and 67.4 with both rows in
+Modern. Gamepad measured 3.7, 30.0 and 59.2 respectively. Each measurement used 25
+warmup frames and 300 samples. The isolated callback included plugin lookup and the
+visibility read, with about 488 Lua bytes per frame in all three cases. These figures
+exclude the game loop, role polling, nameplate painting and GPU work.
+
 ## 1.1.0
 
 Measure the add-on with 0, 20, 200 and 256 warnings, first on stable geometry and then with

@@ -48,6 +48,12 @@ function M.FrameMayShow(plugin, name)
   local flags = frameFlags(plugin)
   return not flags or flags & (1 << 12) == 0 or flags & (1 << wakeBits[name]) ~= 0
 end
+function M.MarkBars(plugin)
+  local flags = plugin and frameFlags(plugin)
+  if not flags then return false end
+  local scope = (flags >> 16) & 3
+  return flags & (1 << 15) ~= 0, scope == 1 and "group" or scope == 2 and "raid" or nil
+end
 function M.FrameVisibility(plugin, name)
   if not plugin then return false, false end
   local flags = frameFlags(plugin)

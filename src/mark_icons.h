@@ -20,6 +20,6 @@ struct MarkIcon {
 };
 
 // Bottom center is the anchor. The index is zero-based in mark_names.
-MarkIcon draw_mark_icon(std::size_t index, float size) noexcept;
+MarkIcon draw_mark_icon(std::size_t index, float size, bool shared = false) noexcept;
 
 } // namespace bastion

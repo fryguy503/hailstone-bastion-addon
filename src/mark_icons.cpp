@@ -5,7 +5,7 @@
 
 namespace bastion {
 
-MarkIcon draw_mark_icon(std::size_t index, float size) noexcept
+MarkIcon draw_mark_icon(std::size_t index, float size, bool shared) noexcept
 {
     MarkIcon icon;
     if (index >= mark_names.size() || !(size >= 1 && size <= 256)) return icon;
@@ -47,7 +47,7 @@ MarkIcon draw_mark_icon(std::size_t index, float size) noexcept
     };
 
     constexpr std::uint32_t ink = 0x101321;
-    disc(0, 0, 14.5f, 0x69768a);
+    disc(0, 0, 14.5f, shared ? 0x41dffb : 0x69768a);
     disc(0, 0, 13.25f, ink);
     switch (index) {
     case 0: // Star

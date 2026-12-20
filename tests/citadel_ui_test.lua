@@ -186,6 +186,9 @@ for _,pack in ipairs({"modern","gamepad"})do
   check(options==1 and table.concat(texts," "):find("/raidbars status",1,true),"raid overlay command help missing")
   changes["Search commands and help"]="/pmark";pick="##command:/pmark";frame()
   check(options==1 and table.concat(texts," "):find("/nameplates mark skull",1,true),"personal marking help missing")
+  check(table.concat(texts," "):find("/pmark bar",1,true),"mark bar help missing")
+  changes["Search commands and help"]="/smark";pick="##command:/smark";frame()
+  check(options==1 and table.concat(texts," "):find("/smark bar",1,true),"shared mark bar help missing")
   changes["Search commands and help"]="/targetmark";pick="##command:/targetmark";frame()
   check(options==1 and table.concat(texts," "):find("/targetmark skull",1,true),"targeting personal marks help missing")
   changes["Search commands and help"]="/petgear";pick="##command:/petgear";frame();check(options>=1,"local command reference missing")
@@ -201,7 +204,7 @@ for _,pack in ipairs({"modern","gamepad"})do
   end
   changes["Search commands and help"]="";frame();check(options==16,"full list exceeded page budget")
   for _=1,14 do clicks["Next commands"]=true;frame();frame();check(options<=16,"command page exceeded bound")end
-  check(options==8,"last command page omitted records") -- 205 server and 27 local commands
+  check(options==9,"last command page omitted records") -- 205 server and 28 local commands
   check(catalogCalls==1,"drawing repeatedly fetched unchanged catalog")
   calls={};panel("firefell");check(table.concat(texts," "):find("Firefell: Trial",1,true)and #calls==0,"Firefell context not passive")
   clicks["Refresh Firefell context"]=true;frame();check(calls[#calls][1]=="firefell refresh","manual Firefell refresh missing")

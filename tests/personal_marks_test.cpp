@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
 #include "citadel_test_host.h"
-#include "personal_marks.h"
+#include "marks.h"
 
 #include <iostream>
 #include <set>
@@ -10,10 +10,12 @@ using citadel_test::check;
 
 struct Fixture {
     PluginHostApi api{};
-    bastion::PersonalMarks marks;
+    bastion::Marks marks;
     std::uint32_t target = 42, caps = HAILSTONE_CAP_READ | HAILSTONE_CAP_TARGET | HAILSTONE_CAP_UI | HAILSTONE_CAP_EXTEND;
     std::uint64_t incarnation = 7654321000ULL;
     bool zoned = true, corpse = false, missing = false, truncated = false;
+    bool grouped = false, raiding = false, mercenary = false;
+    std::uint32_t rim = 0;
     HailstoneNameplateFn callback = nullptr;
     void* owner = nullptr;
     std::string last_message;
@@ -33,6 +35,8 @@ struct Fixture {
             out->spawn_id = 7;
             out->target_id = f.target;
             out->in_zone = f.zoned;
+            out->in_group = f.grouped;
+            out->in_raid = f.raiding;
             return 1;
         };
         api.get_spawn = [](void* data, std::uint32_t id, HailstoneSpawn* out) {
@@ -42,6 +46,7 @@ struct Fixture {
             out->id = id;
             out->incarnation = f.incarnation;
             out->is_corpse = f.corpse;
+            out->is_mercenary = f.mercenary;
             out->is_npc = id != 7;
             std::memcpy(out->name, "Twin", 5);
             return 1;
@@ -66,6 +71,7 @@ struct Fixture {
                   model->command_size == sizeof(HailstoneNameplateCommand) && model->commands &&
                   model->command_count > 2 && model->command_count <= 32, "invalid icon model");
             static_cast<Fixture*>(data)->drawn.insert(model->candidate_index);
+            static_cast<Fixture*>(data)->rim = static_cast<const HailstoneNameplateCommand*>(model->commands)->color;
             return 1;
         };
 #endif
@@ -107,6 +113,8 @@ void assignments()
 void lifetime()
 {
     Fixture f;
+    f.set("bar");
+    check(f.marks.shown() && f.marks.active() && !f.callback, "showing the bar drew a nameplate");
     f.set();
     f.caps &= ~HAILSTONE_CAP_TARGET;
     check(f.select().empty(), "retarget without permission");
@@ -132,12 +140,15 @@ void lifetime()
     check(f.select().empty() && !f.callback, "despawn kept a personal mark");
     f.set();
     f.marks.begin_zone();
+    check(!f.marks.active(), "bar remained active while zoning");
     f.set();
     f.marks.game_state(GAMESTATE_INGAME);
+    check(f.marks.active() && f.marks.shown(), "bar did not come back after zoning");
     check(f.select().empty() && !f.callback, "mark survived zoning");
     f.set();
     f.marks.game_state(GAMESTATE_CHARSELECT);
     f.marks.game_state(GAMESTATE_INGAME);
+    check(!f.marks.shown(), "bar visibility leaked to another character");
     check(f.select().empty(), "mark survived character select");
     f.set();
     f.marks.peer(false);
@@ -154,6 +165,101 @@ void lifetime()
 }
 
 #ifdef BASTION_SDK_NAMEPLATE_OVERLAYS
+void shared_overlays()
+{
+    Fixture f;
+    f.caps |= HAILSTONE_CAP_PACKETS;
+    f.grouped = true;
+    f.mercenary = true;
+    f.api.parse = [](void*, const char*, char* out, std::size_t) {
+        std::memcpy(out, "FALSE TRUE", 11);
+        return 10;
+    };
+    f.api.send_packet = [](void*, int, std::uint16_t, const void*, std::size_t) -> int {
+        throw std::runtime_error("sent a mark request for a mercenary");
+    };
+    f.marks.share("moon");
+    f.mercenary = false;
+    HailstoneNameplateCandidate actor{};
+    actor.spawn_id = 42;
+    actor.incarnation = f.incarnation;
+    HailstoneNameplateFrame frame{};
+    frame.size = sizeof(frame);
+    frame.frame = 27;
+    frame.font_size = 18;
+    frame.candidate_size = sizeof(actor);
+    frame.candidate_count = 1;
+    frame.candidates = &actor;
+    const auto paint = [&] {
+        f.rim = 0;
+        if (f.callback) f.callback(f.owner, &frame);
+        return f.rim;
+    };
+    const auto echo = [&](unsigned action, unsigned icon, unsigned scope, unsigned target) {
+        citadel_test::Bytes data(16);
+        citadel_test::put(data, 0, 0x4e504d31);
+        citadel_test::put(data, 4, 1, 1);
+        citadel_test::put(data, 5, action, 1);
+        citadel_test::put(data, 6, icon, 1);
+        citadel_test::put(data, 7, scope, 1);
+        citadel_test::put(data, 8, target);
+        f.marks.packet({0x7d1c, reinterpret_cast<std::uint8_t*>(data.data()), data.size()});
+    };
+    // A recipient needs no publishing role or open bar.
+    f.set("moon");
+    const auto personal = paint();
+    echo(1, 7, 1, 42);
+    const auto shared = paint();
+    check(personal && shared && personal != shared && f.registrations == 1, "shared mark did not take precedence");
+    check(f.select("moon") == "/target id 42 targetable" && f.select().empty(), "shared mark changed private targeting");
+    echo(2, 7, 1, 0);
+    check(paint() == personal, "clearing shared symbol lost the private mark");
+    echo(1, 7, 1, 42);
+    f.set("clearall");
+    check(paint() == shared, "personal clearall erased server data");
+    echo(1, 7, 1, 43);
+    check(!paint(), "symbol did not move to another actor");
+    actor.spawn_id = 43;
+    echo(1, 8, 1, 43);
+    echo(2, 7, 1, 0);
+    check(paint() == shared, "clearing a replaced icon removed the new one");
+    echo(5, 0, 1, 43);
+    check(!f.callback, "shared clear-target left the provider registered");
+    f.raiding = true;
+    echo(1, 7, 1, 43);
+    check(!f.callback, "raid used group marker data");
+    echo(1, 7, 2, 43);
+    check(paint() == shared, "missed raid mark");
+    echo(4, 0, 2, 0);
+    check(!f.callback, "snapshot did not reset the current scope");
+    echo(1, 7, 2, 43);
+    ++actor.incarnation;
+    check(!paint(), "new actor inherited a shared mark");
+    f.marks.remove(43);
+    check(!f.callback, "despawn retained shared mark");
+    f.incarnation = actor.incarnation;
+    echo(1, 7, 2, 43);
+    f.raiding = false;
+    f.marks.pulse();
+    check(!f.callback, "leaving raid retained a shared mark");
+    echo(1, 7, 1, 43);
+    f.marks.begin_zone();
+    check(!f.callback, "zone transfer kept a shared mark");
+    f.zoned = false;
+    echo(1, 7, 1, 43);
+    f.marks.game_state(GAMESTATE_INGAME);
+    check(!f.callback, "retained an update without a current zone");
+    f.marks.begin_zone();
+    f.zoned = true;
+    echo(4, 0, 1, 0);
+    echo(1, 7, 1, 43);
+    check(!f.callback, "drew a snapshot before entry completed");
+    f.marks.game_state(GAMESTATE_INGAME);
+    check(paint() == shared, "lost the zone-in snapshot before OnZoned");
+    echo(3, 0, 1, 0);
+    check(!f.callback, "shared clear-all retained a mark");
+}
+
 void overlays()
 {
     Fixture f;
@@ -208,6 +314,7 @@ int main()
         lifetime();
 #ifdef BASTION_SDK_NAMEPLATE_OVERLAYS
         overlays();
+        shared_overlays();
 #endif
         std::cout << citadel_test::checks << " personal mark checks passed\n";
     } catch (const std::exception& error) {

@@ -160,6 +160,13 @@ struct Output {
         v.i = value;
         host->out_value(host->host, out, &v);
     }
+    void real(const char *name, double value) const {
+        key(name);
+        HailstoneValue v{};
+        v.kind = HAILSTONE_FLOAT;
+        v.f = value;
+        host->out_value(host->host, out, &v);
+    }
     void string(const char *name, std::string_view value) const {
         key(name);
         const std::string copy(value);

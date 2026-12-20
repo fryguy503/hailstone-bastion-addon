@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Use `/pmark bar` for a draggable row of private icons and `/smark bar` for a
+  separate cyan row for group and raid leaders, main assists and delegated raid markers.
+  Click a symbol to mark your current target. Shared marks appear on server confirmation.
 - Assign one of eight private nameplate icons with `/pmark skull` and select the same
   actor again with `/targetmark skull`. The icons require Hailstone's nameplate overlay
   support. Citadel's `/nameplates mark` and `/nameplates targetmark` also work.
