@@ -1,6 +1,6 @@
 # Changes
 
-## Unreleased
+## 1.6.0
 
 - In **Unit Frame Manager → Bastion Raid Bars**, enable **Use Quick layout** for compact cards
   with group numbers, role icons, a leader crown and low-health warnings. Cards default to

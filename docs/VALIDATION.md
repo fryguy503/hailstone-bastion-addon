@@ -1,6 +1,6 @@
 # Bastion validation
 
-## Unreleased
+## 1.6.0
 
 - Modern and Gamepad Lua tests cover Quick layout sizing, group numbers, sorting,
   save and discard, simulated ready checks, and fitting 72 members at 56 × 20.
