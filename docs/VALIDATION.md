@@ -1,6 +1,6 @@
 # Bastion validation
 
-## Unreleased
+## 1.4.2
 
 - All 45 Windows x64 add-on suites passed. Modern and Gamepad Lua fixtures covered
   ungrouped columns, all four growth directions and member sorting. Modern tests

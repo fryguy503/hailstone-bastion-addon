@@ -1,6 +1,6 @@
 # Changes
 
-## Unreleased
+## 1.4.2
 
 - **Roster strip** and **Flat grid** now place individual members according to
   **Members per row** and **Grow members** in Modern and Gamepad. In Modern,
