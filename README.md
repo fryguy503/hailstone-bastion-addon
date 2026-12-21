@@ -185,8 +185,23 @@ geometry** to use the manager's frame size and subgroup columns with the selecte
 Bastion layout. **Never** and **Below full** take effect in either mode. An attached raid frame can match its
 anchor's width and wraps subgroups when that width is narrow.
 
-Use **Raid layout profiles** to assign layouts to the 1–12, 13–30, 31–48, and 49–72
-member ranges. The full roster count selects the range. The first matching visibility rule controls whether
+In Modern, open **Design → Frame → Layout** and enable **Use layout profiles**.
+For example, choose **Roster strip**, set **Members per row** to 4 and choose
+**Grow members → Right** to fill each row first or **Down** to fill each column first.
+Use **Member order** to sort by roster, name or lowest health. To keep groups together,
+enable **Group members into subgroups** and set **Subgroups per row** and **Grow groups**.
+Choose **Apply draft** to update the HUD. A narrow screen or attachment can fit fewer columns.
+
+With **Use manager geometry** on, set the column count using the manager's **Subgroups per row**.
+Under **Visibility**, keep **Sort members within subgroup** on **roster** to use the preset's
+member order. Other choices override it.
+
+**Auto-select by raid size** assigns presets to the 1–12, 13–30, 31–48 and 49–72
+member ranges. The full roster count selects the range. In Modern, **Members → Live size**
+previews a sample with your raid's current count. Selecting a different sample size lets
+you edit the preset for that size. Changes affect every range that uses that preset.
+
+The first matching visibility rule controls whether
 each member is shown, dimmed, or hidden. The **Visibility** switch **Hide group frames while raid frames are
 active** is per-character and off by default. The Group HUD returns when the live raid frames stop drawing.
 Gamepad and clients without a manager open Raid Bar Settings directly. Older Modern managers use **Add-on

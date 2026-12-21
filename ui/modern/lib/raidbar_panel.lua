@@ -229,22 +229,30 @@ function M.drawDesign(p,state,scale,profile,revision,element,tab,managed)
  end
  if M.prioritySource~=s.priority then M.priority=s.priority;M.prioritySource=s.priority end
  if tab=="Layout" then
-  C.section("Raid layout")
-  toggle(p,s,"group_sort","Group raid members by subgroup")
+  local profiled=profile and not profile.legacy
+  if state.settings and state.settings.manage==1 then
+   C.note("Raid management forces subgroup cards and empty slots on the HUD. Turn it off under Visibility → Roster management to use the saved grouping.","warn")
+  end
+  if p.staged and profile then
+   local live=state.in_raid==1 and state.raid_count or nil
+   profiled=M.profiles.drawDesign(p,profile,revision,scale,M.invalidate,tab,managed,M.simulation.previewSize(live),live)
+  else C.section("Raid layout") end
+  if not profiled then toggle(p,s,"group_sort","Group raid members by subgroup") end
   toggle(p,s,"show_pets","Show raid pets")
   if s.show_pets==1 then toggle(p,s,"combine_pets","Place pets under their owner") end
   C.note("Use Arrange to move or attach the live raid frame.","muted")
-  if ui.CollapsingHeader("Raid grid and pet dimensions##rb-design") then
+  local dimensions=profiled and "Pet dimensions##rb-design" or "Raid grid and pet dimensions##rb-design"
+  if ui.CollapsingHeader(dimensions) then
    fields("##rb-design-grid",function()
-    if not (managed and managed["extra.geometry"]) then
+    if not profiled and not (managed and managed["extra.geometry"]) then
      slider(p,s,"bar_width","Member width",0,500);slider(p,s,"bar_height","Member height",0,80)
      slider(p,s,"rows","Rows per column",1,72);slider(p,s,"columns","Maximum columns",1,72)
     end
     slider(p,s,"pet_width","Pet width",0,500);slider(p,s,"pet_height","Pet height",0,50)
    end)
   end
-  if profile and ui.CollapsingHeader("Raid layout profiles##rb-design") then
-   M.profiles.drawDesign(p,profile,revision,scale,M.invalidate,tab)
+  if profile and not p.staged and ui.CollapsingHeader("Raid layout profiles##rb-design") then
+   M.profiles.drawDesign(p,profile,revision,scale,M.invalidate,tab,managed)
   end
  elseif tab=="Appearance" then
   C.section("Raid cards")
@@ -260,8 +268,16 @@ function M.drawDesign(p,state,scale,profile,revision,element,tab,managed)
   if s.clickthrough==1 then toggle(p,s,"clickthrough","Legacy click-through") end
   toggle(p,s,"show_all","Show all raid members")
   toggle(p,s,"show_self","Include yourself in group cards")
-  if not (managed and managed["extra.geometry"]) then toggle(p,s,"show_empty","Show empty group slots") end
-  if ui.CollapsingHeader("Class and health filters##rb-design") then rules(p,s,scale,true) end
+  local selected=p.staged and profile and M.profiles.designProfile(profile,revision,scale) or profile
+  local profiled=selected and not selected.legacy
+  if not profiled and not (managed and managed["extra.geometry"]) then toggle(p,s,"show_empty","Show empty group slots") end
+  if ui.CollapsingHeader("Class and health filters##rb-design") then
+   if profiled then
+    toggle(p,s,"group_sort","Keep subgroups together in roster order")
+    C.note("This affects class filters and whether your own character is included. Set the visual grouping under Layout.","muted")
+   end
+   rules(p,s,scale,true)
+  end
   if profile and ui.CollapsingHeader("Raid visibility rules##rb-design") then
    M.profiles.drawDesign(p,profile,revision,scale,M.invalidate,tab)
   end

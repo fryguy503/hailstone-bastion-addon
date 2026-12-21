@@ -393,13 +393,16 @@ local function drawLayout(draft)
       local label = sliderLabels[key]
       if key == "columns" then
         label = geometry.grouped and "Subgroups per row##rbprof-columns" or "Members per row##rbprof-columns"
+      elseif key == "groupGap" and not geometry.grouped then
+        label = "Column spacing##rbprof-groupGap"
       end
       local value, changed = ui.SliderInt(label, geometry[key], field[2], field[3])
       if changed then changeLayout(draft, id, key, value) end
     end
   end
   local sort = choose("Member order##rbprof", geometry.sort, sorts, sortLabels)
-  local growth = choose("Grow groups##rbprof", geometry.growth, directions, directionLabels)
+  local direction = geometry.grouped and "Grow groups##rbprof" or "Grow members##rbprof"
+  local growth = choose(direction, geometry.growth, directions, directionLabels)
   if growth ~= geometry.growth then changeLayout(draft, id, "growth", growth) end
   if sort ~= geometry.sort then changeLayout(draft, id, "sort", sort) end
   for i, field in ipairs(toggleFields) do

@@ -1,5 +1,13 @@
 # Bastion validation
 
+## Unreleased
+
+- All 45 Windows x64 add-on suites passed. Modern and Gamepad Lua fixtures covered
+  ungrouped columns, all four growth directions and member sorting. Modern tests
+  checked screen width limits, pet placement, manager overrides and switching
+  between a 43-member roster and a 72-member sample before applying both edits.
+  These tests used synthetic rosters. No live server was used.
+
 ## 1.4.1
 
 - All 45 Windows x64 add-on suites passed. Follow tests covered a stock follow already

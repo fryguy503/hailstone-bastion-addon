@@ -466,11 +466,12 @@ end
 do
  local state={available=1,in_zone=1,in_raid=0,settings={enabled=0}}
  local revision,writes=91,{}
+ local presentation=""
  local h=Host.new(root,"modern",check,{
-  raidbar_flags=function()return (revision<<4)|1 end,
+  raidbar_flags=function()return (revision<<4)|(state.in_raid==1 and 7 or 1) end,
   raidbars=function(op,expected,fields,layout)
    if op=="state" then return state end
-   if op=="presentation" then return "" end
+   if op=="presentation" then return presentation end
    check(op=="apply" and expected==revision,"Unexpected raid settings write")
    writes[#writes+1]={fields=fields,layout=layout}
    revision=revision+1
@@ -519,6 +520,52 @@ do
  h.frame("Design")
  check(request("status") and request("apply") and writes[4].layout==writes[2].layout,
   "Retry after rollback lost the staged layout")
+
+ -- The editor follows the live roster or the selected sample, including
+ -- when the active profile differs from the manual preset.
+ context.serial,context.scale,context.sample=3,1,"Full party"
+ state.in_raid,state.raid_count=1,43
+ presentation="RP1|l=0|a=1|p=small|s=small,compact,strip,super"
+ revision=revision+1
+ h.windows.Preview=function()sections["addon.preview"](nil,nil,nil,context)end
+ ui.CollapsingHeader=function()return true end
+ h.frame("Preview");h.frame("Design")
+ check(h.texts["Roster strip"] and h.rendered["Members per row##rbprof-columns"] and
+  not h.rendered["##rb:columns"] and not h.rendered["Group raid members by subgroup##rb:group_sort"],
+  "Design did not follow the 43-member live tier or exposed ignored grid controls")
+ h.sliders["Members per row##rbprof-columns"]=4
+ h.combos["Grow members##rbprof"]=true
+ h.selects["Left##Grow members##rbprofleft"]=true
+ h.frame("Design")
+ local function sample(label)
+  h.combos={["Members##rb-live-preview"]=true}
+  h.selects[label.."##rb-preview"]=true
+  h.frame("Preview")
+  h.combos={}
+ end
+ sample("72")
+ h.sliders["Subgroups per row##rbprof-columns"]=5
+ h.frame("Design")
+ check(h.texts["Super compact"] and not h.rendered["Members per row##rbprof-columns"],
+  "The preview size did not select the same preset for editing")
+ sample("Live size (43)")
+ context.settings={sort="class",["extra.geometry"]=true}
+ h.combos["Member order##rbprof"]=true
+ h.frame("Design")
+ check(h.texts["Roster strip"] and not h.rendered["Members per row##rbprof-columns"] and
+  not h.rendered["Member width##rbprof-width"] and not h.rendered["Name##Member order##rbprofname"],
+  "Manager-owned dimensions or sorting had competing preset controls")
+ context.settings={sort="roster"}
+ h.selects["Name##Member order##rbprofname"]=true
+ h.frame("Design")
+ check(request("status") and request("apply") and #writes==5 and writes[5].fields=="",
+  "Profile changes leaked into legacy settings or did not apply")
+ local profiles=dofile("lib/raidbar_profiles.lua")
+ local saved=profiles.decode(writes[5].layout)
+ local active=profiles.preset(saved,43)
+ check(active.columns==4 and active.sort=="name" and active.growth=="left"
+  and profiles.preset(saved,72).columns==5 and not saved.layouts.compact,
+  "Apply wrote layout changes to the wrong raid size")
  h.restore()
 end
 

@@ -54,7 +54,9 @@ local function drawPreview(_,_,_,context)
   profile,encoded=draftProfile(draft)
   s=draft.draft
  end
- return Preview.draw(context,s,profile,Profiles,Overlay,Managed.scale() or context.scale,encoded,flags&2~=0)
+ local live=flags&2~=0 and state.raid_count
+ return Preview.draw(context,s,profile,Profiles,Overlay,Managed.scale() or context.scale,encoded,flags&2~=0,
+  live and live>0 and live or nil)
 end
 Managed.registerSettings(drawDesign,function()
  local p,state,flags=settingsState()

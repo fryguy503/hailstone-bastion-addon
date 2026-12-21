@@ -33,10 +33,8 @@ local geometryFields = {
   groupGap = {"Group spacing", 0, 32}, memberGap = {"Member spacing", 0, 16},
 }
 local toggleFields = {
-  {"grouped", "Group members into subgroups"}, {"title", "Show raid title"}, {"headings", "Show subgroup headings"},
-  {"empty", "Show empty group slots"}, {"mana", "Show observed mana"}, {"endurance", "Show observed endurance"},
+  {"title", "Show raid title"}, {"mana", "Show observed mana"}, {"endurance", "Show observed endurance"},
   {"percent", "Show health percentage"}, {"roles", "Show role markers"}, {"classTags", "Show class abbreviations"},
-  {"mineFirst", "My subgroup first"}, {"stable", "Keep healer targets in roster order"},
 }
 local tiers = {
   {"small", "1-12 members", "small"}, {"medium", "13-30 members", "compact"},
@@ -333,6 +331,7 @@ for i, field in ipairs(toggleFields) do toggleLabels[i] = field[2] .. "##rbprof"
 
 local function edited()
   editor.version = editor.version + 1
+  cachedLayouts[editor.draft] = nil
 end
 
 local function restoreDraft(encoded)
@@ -356,10 +355,12 @@ local function drawPresets(draft)
   local useProfiles, changed = ui.Checkbox("Use layout profiles", not draft.legacy)
   if changed then draft.legacy = not useProfiles; edited() end
   if draft.legacy then C.note("Using your existing raid bar layout.", "muted") end
-  local selected = choose("Layout preset##rbprofile", draft.selected, presetIds, presetLabels)
-  if selected ~= draft.selected then
-    draft.selected, draft.automatic, draft.legacy = selected, false, false
-    edited()
+  if not draft.automatic or draft.legacy then
+    local selected = choose("Layout preset##rbprofile", draft.selected, presetIds, presetLabels)
+    if selected ~= draft.selected then
+      draft.selected, draft.automatic, draft.legacy = selected, false, false
+      edited()
+    end
   end
   local automatic, toggled = ui.Checkbox("Auto-select by raid size", draft.automatic)
   if toggled then draft.automatic, draft.legacy = automatic, false; edited() end
@@ -384,28 +385,63 @@ local function changeLayout(draft, id, key, value)
   edited()
 end
 
-local function drawLayout(draft)
+local function drawLayout(draft, managed, inline)
   local geometry = editorLayout()
   local id = geometry.id
-  C.section("Layout overrides", geometry.label)
-  for _, key in ipairs(layoutFields) do
-    local field = geometryFields[key]
-    if field then
-      local label = sliderLabels[key]
-      if key == "columns" then
-        label = geometry.grouped and "Subgroups per row##rbprof-columns" or "Members per row##rbprof-columns"
+  local managerGrid = managed and managed["extra.geometry"]
+  local managerSort = managed and managed.sort
+  C.section(geometry.label, inline and draft.automatic and ("Editing the preset for " .. editor.size .. " members.") or nil)
+  local grouped, changed = ui.Checkbox("Group members into subgroups##rbprof", geometry.grouped)
+  if changed then changeLayout(draft, id, "grouped", grouped) end
+  if managerGrid then
+    C.note("Use manager geometry is on. Set Subgroups per row below. A narrow frame can fit fewer columns.", "muted")
+  else
+    if inline then C.note("This preset sets the grid. To use the frame dimensions below, enable Use manager geometry under Visibility.", "muted") end
+    local label = grouped and "Subgroups per row##rbprof-columns" or "Members per row##rbprof-columns"
+    if inline then ui.SetNextItemWidth(ui.GetContentRegionAvail() * 0.55) end
+    local value, moved = ui.SliderInt(label, geometry.columns, geometryFields.columns[2], geometryFields.columns[3])
+    if moved then changeLayout(draft, id, "columns", value) end
+  end
+  local direction = grouped and "Grow groups##rbprof" or "Grow members##rbprof"
+  local growth = choose(direction, geometry.growth, directions, directionLabels)
+  if growth ~= geometry.growth then changeLayout(draft, id, "growth", growth) end
+  if grouped then
+    local first, reordered = ui.Checkbox("My subgroup first##rbprof", geometry.mineFirst)
+    if reordered then changeLayout(draft, id, "mineFirst", first) end
+    if not managerGrid then
+      if not managed or managed.showSubgroup ~= false then
+        local headings, toggled = ui.Checkbox("Show subgroup headings##rbprof", geometry.headings)
+        if toggled then changeLayout(draft, id, "headings", headings) end
       end
-      local value, changed = ui.SliderInt(label, geometry[key], field[2], field[3])
-      if changed then changeLayout(draft, id, key, value) end
+      local empty, toggled = ui.Checkbox("Show empty group slots##rbprof", geometry.empty)
+      if toggled then changeLayout(draft, id, "empty", empty) end
     end
   end
-  local sort = choose("Member order##rbprof", geometry.sort, sorts, sortLabels)
-  local growth = choose("Grow groups##rbprof", geometry.growth, directions, directionLabels)
-  if growth ~= geometry.growth then changeLayout(draft, id, "growth", growth) end
-  if sort ~= geometry.sort then changeLayout(draft, id, "sort", sort) end
+  if managerSort and managerSort ~= "roster" then
+    C.note("The manager sorts by " .. managerSort .. ". Set Sort members within subgroup to roster under Visibility to use this preset's order.", "muted")
+  else
+    local sort = choose("Member order##rbprof", geometry.sort, sorts, sortLabels)
+    if sort ~= geometry.sort then changeLayout(draft, id, "sort", sort) end
+    if sort == "health" then
+      local stable, toggled = ui.Checkbox("Keep healer targets in roster order##rbprof", geometry.stable)
+      if toggled then changeLayout(draft, id, "stable", stable) end
+    end
+  end
+  if inline and not ui.CollapsingHeader("Per-preset overrides##rb-profile") then return end
+  for _, key in ipairs(layoutFields) do
+    local field = geometryFields[key]
+    if field and key ~= "columns" and not managerGrid then
+      local label = not grouped and key == "groupGap" and "Column spacing##rbprof-groupGap" or sliderLabels[key]
+      local value, moved = ui.SliderInt(label, geometry[key], field[2], field[3])
+      if moved then changeLayout(draft, id, key, value) end
+    end
+  end
   for i, field in ipairs(toggleFields) do
-    local value, changed = ui.Checkbox(toggleLabels[i], geometry[field[1]])
-    if changed then changeLayout(draft, id, field[1], value) end
+    local key = field[1]
+    if not (managerGrid and key == "title") then
+      local value, toggled = ui.Checkbox(toggleLabels[i], geometry[key])
+      if toggled then changeLayout(draft, id, key, value) end
+    end
   end
   local healthStyle = choose("Health appearance##rbprof", draft.healthStyle, styles, styleLabels)
   if healthStyle ~= draft.healthStyle then draft.healthStyle = healthStyle; edited() end
@@ -581,20 +617,28 @@ function M.designProfile(config, revision, scale)
   return config
 end
 
-function M.drawDesign(p, config, revision, scale, onSave, tab)
+function M.drawDesign(p, config, revision, scale, onSave, tab, managed, size, live)
   C = Citadel.manager
   syncEditor(config, revision, scale)
   if tab == "Layout" then
     drawPresets(editor.draft)
-    if ui.CollapsingHeader("Per-preset overrides##rb-profile") then
+    if p.staged then
+      editor.size = size
+      if not editor.draft.legacy then
+        drawLayout(editor.draft, managed, true)
+        if live and live > 0 and presetId(editor.draft, live) ~= presetId(editor.draft, size) then
+          C.note("Your raid uses " .. presetLabels[presetId(editor.draft, live)] .. ". Select Live size under Members to edit it.", "warn")
+        end
+      end
+    elseif ui.CollapsingHeader("Per-preset overrides##rb-profile") then
       editor.size = choose("Raid size##rb-preview", editor.size, sizeChoices, sizeLabels)
-      drawLayout(editor.draft)
+      drawLayout(editor.draft, managed)
     end
   else
     drawRules(editor.draft)
   end
-  if p.staged then cachedLayouts[editor.draft] = nil
-  else drawSave(p, revision, onSave, "Discard profile##rbprof", "Apply raid profile##rbprof") end
+  if not p.staged then drawSave(p, revision, onSave, "Discard profile##rbprof", "Apply raid profile##rbprof") end
+  return not editor.draft.legacy
 end
 
 function M.draw(p, config, revision, _state, scale, onSave, managed)

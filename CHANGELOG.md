@@ -1,5 +1,12 @@
 # Changes
 
+## Unreleased
+
+- **Roster strip** and **Flat grid** now place individual members according to
+  **Members per row** and **Grow members** in Modern and Gamepad. In Modern,
+  **Layout** edits the preset shown in the preview and starts at the current
+  raid size. It also shows when the manager controls the grid or sorting.
+
 ## 1.4.1
 
 - Enhanced Follow keeps your Run or Walk setting. If the client refuses to start it or

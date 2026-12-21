@@ -166,7 +166,12 @@ function M.cards(state,appearance,profile,visibility)
    if list==state.rows then list={table.unpack(list)} end
    table.sort(list,order)
   end
-  local per=appearance and (appearance.membersPerColumn or 6) or math.max(1,s.rows or 12)
+  -- Ungrouped profiles place individual members. Keep one stack for a
+  -- scrolling strip and preserve the custom grid's rows-per-column setting.
+  local per=appearance and appearance.membersPerColumn or math.max(1,s.rows or 12)
+  if appearance and appearance.id then
+   per=appearance.columns==1 and appearance.growth~="up" and math.max(1,#list) or 1
+  end
   for i,row in ipairs(list)do
    local index=math.floor((i-1)/per)+1
     if not cards[index]then cards[index]={label="Class priority",rows={}}end
@@ -338,9 +343,15 @@ local function positionCards(cards,columns,cardWidth,horizontalGap,inset,content
  local vertical=growth=="up" or growth=="down"
  local rows=math.ceil(#cards/columns)
  local heights,tops={},{}
+ local column,line=0,0
  for i,card in ipairs(cards) do
-  local col=vertical and math.floor((i-1)/rows) or (i-1)%columns
-  local row=vertical and (i-1)%rows or math.floor((i-1)/columns)
+  local col=vertical and column or (i-1)%columns
+  local row=vertical and line or math.floor((i-1)/columns)
+  if vertical then
+   -- Distribute an incomplete last row across the requested columns.
+   line=line+1
+   if line>=(#cards+columns-1-column)//columns then column,line=column+1,0 end
+  end
   if growth=="left" then col=columns-1-col end
   if growth=="up" then row=rows-1-row end
   card.line=row+1
@@ -396,7 +407,8 @@ local function measure(state,s,scale,readiness,appearance,profile,io)
   local available=math.max(1,io.width-18*scale)
   columns=math.min(columns,math.max(1,math.floor((available+horizontalGap)/(cardWidth+horizontalGap))))
  end
- local headerHeight=(appearance and appearance.headings==false and s.manage~=1) and 0 or ((compact and 15 or 30)*scale)
+ local memberGrid=appearance and appearance.id and not appearance.grouped
+ local headerHeight=(memberGrid or appearance and appearance.headings==false and s.manage~=1) and 0 or ((compact and 15 or 30)*scale)
  local mana=s.mana==1
  local endurance=s.endurance==1
  if appearance then mana,endurance=appearance.mana,appearance.endurance end
@@ -406,7 +418,7 @@ local function measure(state,s,scale,readiness,appearance,profile,io)
   local counts=readiness and card.group and readiness.groups[card.group]
   card.header=headerHeight
   if counts and headerHeight>0 then card.header=card.header+14*scale end
-  card.button=card.label.."##raidgroup:"..i
+  if headerHeight>0 then card.button=card.label.."##raidgroup:"..i end
   local offset=card.header
   for j,row in ipairs(card.rows) do
    local tile=tilesFor(row,profile,state.local_group or 0,visibility)
@@ -422,7 +434,7 @@ local function measure(state,s,scale,readiness,appearance,profile,io)
   card.height=offset
  end
  local contentHeight=(readiness and 20*scale or 0)+(title and 20*scale or 0)+(s.manage==1 and 20*scale or 0)
- contentHeight=positionCards(cards,columns,cardWidth,horizontalGap,inset,contentHeight,groupGap,appearance and appearance.growth)
+ contentHeight=positionCards(cards,columns,cardWidth,horizontalGap,inset,contentHeight,memberGrid and 0 or groupGap,appearance and appearance.growth)
  return {cards=cards,width=width,height=height,petWidth=petWidth,petHeight=petHeight,cardWidth=cardWidth,
   visibility=visibility,tiles=indexTiles(cards,s.manage==1 or appearance and appearance.grouped),hasMember=hasMember,contentHeight=contentHeight,naturalW=columns*cardWidth+(columns-1)*horizontalGap+(compact and 18 or 22)*scale,
   naturalH=contentHeight+(compact and 16 or 44)*scale,appearance=appearance,title=title,
@@ -473,10 +485,7 @@ local function appearanceFor(state,s,profile,managed)
   appearance={}
   for key,value in pairs(preset) do appearance[key]=value end
  end
- if appearance then
-  appearance.compact=true
-  if appearance.id=="strip" then appearance.membersPerColumn=72 end
- end
+ if appearance then appearance.compact=true end
  if managed and M.managed then appearance=M.managed.appearance(managed,appearance,s) end
  if appearance and s.manage==1 then appearance.grouped=true end
  return appearance

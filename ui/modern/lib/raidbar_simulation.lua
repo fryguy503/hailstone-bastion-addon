@@ -47,12 +47,26 @@ local function reset(active)
  if ui.Invalidate then ui.Invalidate() end
 end
 
-local function members(scale)
- ui.SetNextItemWidth(70*scale)
- if ui.BeginCombo("Members##rb-live-preview",tostring(M.size)) then
+-- Design and its preview must edit the same size tier. Follow the raid until
+-- the player chooses a sample, without changing the out-of-raid simulation.
+local previewOverride
+function M.previewSize(live)
+ if live and live>0 then return previewOverride or live end
+ return M.size
+end
+
+local function members(scale,live)
+ local size=M.previewSize(live)
+ ui.SetNextItemWidth((live and 135 or 70)*scale)
+ local label=live and not previewOverride and "Live size ("..live..")" or tostring(size)
+ if ui.BeginCombo("Members##rb-live-preview",label) then
+  if live and ui.Selectable("Live size ("..live..")##rb-preview",not previewOverride) then
+   previewOverride=nil
+   reset(false)
+  end
   for _,n in ipairs(sizes) do
-   if ui.Selectable(tostring(n).."##rb-preview",M.size==n) then
-    M.size=n
+   if ui.Selectable(tostring(n).."##rb-preview",n==size and (not live or previewOverride~=nil)) then
+    if live then previewOverride=n else M.size=n end
     reset(M.active)
    end
   end
@@ -60,8 +74,8 @@ local function members(scale)
  end
 end
 
-function M.controls(scale,inRaid)
- members(scale)
+function M.controls(scale,inRaid,live)
+ members(scale,live)
  if ui.GetContentRegionAvail()>270*scale then ui.SameLine() end
  ui.BeginDisabled(inRaid)
  if ui.Button(M.active and "Stop simulation##rb-simulate" or "Simulate##rb-simulate") then reset(not M.active) end
@@ -71,6 +85,7 @@ function M.controls(scale,inRaid)
 end
 
 function M.frame(Frame,p,flags)
+ if previewOverride and flags&3~=3 then previewOverride=nil end
  if not M.active then return end
  if flags&3~=1 then reset(false);return end
  local io=ui.GetIO()

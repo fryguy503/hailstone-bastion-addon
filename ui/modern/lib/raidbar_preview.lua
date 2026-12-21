@@ -23,9 +23,9 @@ local function same(a,b)
  for k,v in pairs(b) do if a[k]~=v then return false end end
  return true
 end
-function M.draw(context,settings,profile,Profiles,Overlay,scale,encoded,inRaid)
- Simulation.controls(context.scale,inRaid)
- local size=Simulation.size
+function M.draw(context,settings,profile,Profiles,Overlay,scale,encoded,inRaid,live)
+ Simulation.controls(context.scale,inRaid,live)
+ local size=Simulation.previewSize(live)
  local id=Profiles.preset(profile,size)
  if scene.size~=size or scene.mode~=context.sample or not same(scene.settings,settings)
   or scene.profile~=profile or scene.encoded~=encoded then

@@ -136,6 +136,74 @@ for _,pack in ipairs({"modern","gamepad"}) do
  h.restore()
 end
 
+-- Measure the positions of the clickable members on the HUD.
+for _,pack in ipairs({"modern","gamepad"}) do
+ local state={available=1,in_raid=1,in_zone=1,raid_count=24,display_revision=1,rows={},
+  settings={enabled=1,clickable=1,group_sort=1,pet_width=0,pet_height=12}}
+ for i=1,24 do
+  state.rows[i]={name=string.format("Member%02d",25-i),group=(i-1)//6+1,class_id=2,
+   health_known=1,health=i==8 and 1 or 80,spawn_id=i,incarnation=tostring(i)}
+ end
+ local revision,profile,managed=0,"",{}
+ local h=Host.new(root,pack,check,{
+  raidbar_flags=function()return (revision<<4)|7 end,
+  raidbars=function(op,previous)
+   if op=="presentation" then return profile end
+   check(op=="state","Drawing the member grid issued an action")
+   return previous==0 and state or false
+  end,
+ })
+ ui.managed_frame_register=function()return true end
+ ui.managed_frame_revision=function()return 1,revision end
+ ui.managed_frame_settings=function()return managed end
+ local x,y,cells
+ ui.SetCursorScreenPos=function(a,b)x,y=a,b end
+ ui.InvisibleButton=function(id)
+  local i=tonumber(id:match("^##raidactor:(%d+):"))
+  if i then cells[i]={x=x,y=y} end
+ end
+ h.load("raidbars.lua")
+ local function draw(layout,columns)
+  revision,profile,cells=revision+1,"RP1|l=0|p="..layout,{}
+  h.frame("Bastion Raid Bars")
+  local seen,n={},0
+  for i=1,24 do
+   check(cells[i],pack.." missing member "..i.." in "..layout)
+   if not seen[cells[i].x] then seen[cells[i].x]=true;n=n+1 end
+  end
+  check(n==columns,pack.." "..layout.." expected "..columns.." columns, drew "..n)
+ end
+ draw("strip",1)
+ check(cells[1].y<cells[24].y,"Default strip lost roster order")
+ local four="strip|o=strip,columns:4,growth:"
+ draw(four.."right",4)
+ local first=cells[1]
+ check(cells[1].x<cells[2].x and cells[1].y==cells[4].y and cells[5].y>cells[1].y,"Strip did not fill right")
+ draw(four.."left",4)
+ check(cells[1].x>cells[2].x and cells[1].x==cells[5].x,"Strip did not fill left")
+ draw(four.."down",4)
+ check(cells[1].y<cells[2].y and cells[1].x==cells[6].x and cells[7].x>cells[1].x,"Strip did not fill down")
+ draw(four.."up",4)
+ check(cells[1].y>cells[2].y and cells[1].y==cells[7].y,"Strip did not fill up")
+ draw("strip|o=strip,growth:up",1)
+ check(cells[1].y>cells[24].y,"One-column strip did not reverse vertically")
+ draw("flat|o=flat,columns:7,growth:down",7)
+ check(cells[1].x==cells[4].x and cells[1].y==cells[5].y and cells[1].y==cells[22].y
+  and cells[22].x==cells[24].x,"Vertical fill did not balance the last four columns")
+ draw("flat|o=flat,columns:8,sort:name",8)
+ check(cells[24].x<cells[23].x and cells[24].y==cells[17].y and cells[24].y<cells[16].y,"Flat grid lost name order")
+ draw(four.."right,sort:health",4)
+ check(cells[8].x==first.x and cells[8].y==first.y,"Health sorting did not move the injured member first")
+ draw(four.."right,sort:health,stable:1",4)
+ check(cells[1].x==first.x and cells[1].y==first.y,"Stable health sorting did not restore roster order")
+ if pack=="modern" then
+  managed={["extra.geometry"]=true,columns=5,width=1080,height=460}
+  draw(four.."right",5)
+  check(cells[1].y==cells[5].y and cells[1].y<cells[6].y,"Manager geometry did not set the strip width")
+ end
+ h.restore()
+end
+
 local client=CLIENT_ROOT or os.getenv("HAILSTONE_CLIENT_UI_ROOT")
 local unitFrameFile=client and client.."/ui/modern/lib/unit_frames.lua"
 if unitFrameFile and loadfile(unitFrameFile) then
@@ -330,7 +398,20 @@ if unitFrameFile and loadfile(unitFrameFile) then
  check(h.texts.Raider72,"The end of a native Roster Strip could not be scrolled into view")
  ui.GetCursorScreenPos=function()return left+8,top+8 end
 
- revision,profileRevision,blob=11,4,"RP1|l=1|v=all,raid,show"
+ -- The same strip must respond to an applied change even when the roster
+ -- and the manager's settings revision did not change.
+ profileRevision,blob=4,"RP1|l=0|p=strip|o=strip,columns:4,growth:left"
+ cards={}
+ h.frame("Bastion Raid Bars")
+ check(#cards==72 and cards[1].x>cards[2].x and cards[1].y==cards[4].y and
+  cards[5].x==cards[1].x and cards[5].y>cards[1].y,"Modern kept the old strip after a profile-only change")
+ profileRevision,blob=5,"RP1|l=0|p=strip|o=strip,columns:12,growth:down"
+ cards={}
+ h.frame("Bastion Raid Bars")
+ check(#cards==72 and cards[1].x==cards[12].x and cards[13].x>cards[1].x and
+  cards[72].x+cards[72].width<=h.io.width,"Width-limited strip hid members or lost its vertical fill")
+
+ revision,profileRevision,blob=11,6,"RP1|l=1|v=all,raid,show"
  old.edit=1
  h.buttons["##raidactor:17:3"]=true
  h.frame("Bastion Raid Bars")
@@ -509,6 +590,10 @@ if unitFrameFile and loadfile(unitFrameFile) then
  local prepared=layouts
  preview()
  check(layouts==prepared,"Unchanged preview remeasured the roster")
+ local strip=profiles.decode("RP1|l=0|p=strip|o=strip,columns:4,growth:left")
+ local _,_,grid=overlayModule.preview(sample,strip,config,0,0,640,360,1,nil)
+ check(#grid==73 and grid[1].x>grid[3].x and grid[1].x==grid[6].x and grid[6].y>grid[1].y,
+  "The scaled preview did not follow the strip grid or attach a pet to its owner")
  sample.display_revision=1
  data,baseline=sample,compact
   dragCalls=0
