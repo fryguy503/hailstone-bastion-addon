@@ -44,6 +44,7 @@ local function drawDesign(_,_,_,context)
   Panel.drawDesign(draft,state,C.scale(),draft.config,draft.revision,element,tab,context.settings)
  else Panel.drawDesign(p,state,C.scale(),profile,revision,element,tab,Managed.read()) end
 end
+local focusManager,comparing
 local function drawPreview(_,_,_,context)
  local p,state,flags=settingsState()
  if not state then return end
@@ -56,8 +57,25 @@ local function drawPreview(_,_,_,context)
   s=draft.draft
  end
  local live=flags&2~=0 and state.raid_count
- return Preview.draw(context,s,profile,Profiles,Overlay,Managed.scale() or context.scale,encoded,flags&2~=0,
-  live and live>0 and live or nil)
+ local width,height=Preview.draw(context,s,profile,Profiles,Overlay,Managed.scale() or context.scale,encoded,flags&2~=0,
+  live and live>0 and live or nil,revision,p.owner)
+ -- A newly opened or wider sample can cover the very controls that switch it
+ -- back. Raise the editor once after the HUD opens, never while placing it.
+ if Simulation.active then
+  local saved=context.saved==true
+  if comparing~=saved then focusManager=true end
+  comparing=saved
+ else comparing=nil end
+ return width,height
+end
+local function managerAction(a,b,c,context)
+ local ok,reason=draftAction(a,b,c,context)
+ if context.action=="discard" then
+  Simulation.stop()
+ elseif ok and (context.action=="apply" or context.action=="rollback") then
+  Preview.release()
+ end
+ return ok,reason
 end
 Managed.registerSettings(drawDesign,function()
  local p,state,flags=settingsState()
@@ -66,7 +84,8 @@ Managed.registerSettings(drawDesign,function()
   return
  end
  drawSettings(p,state,flags,true)
-end,draftAction,drawPreview)
+end,managerAction,drawPreview)
+Simulation.managed=Managed.staged
 ui.window("Bastion Raid Bar Settings",function()
  if not BASTION_UI.raidbars then return end
  if Managed.openSettings() then BASTION_UI.raidbars=false;return end
@@ -80,11 +99,12 @@ ui.window("Bastion Raid Bar Settings",function()
  if visible then drawSettings(p,state,flags,false)end
  C.finish()
 end)
+Overlay.quick=Simulation
 local Ready=Overlay.ready
 local managerStatus={available=1,in_zone=1,in_raid=1,manager_supported=1}
 ui.window("Bastion Raid Bars",function()
  local p,flags,useLegacy=Frame.status(Simulation.active)
- local sample=Simulation.frame(Frame,p,flags)
+ local sample,sampleProfile,votes,sampleFrame=Preview.frame(Frame,p,flags)
  ManagerActions.sync(p,flags&11==11 and managerStatus or nil)
  local inRaid=flags&2~=0
  local ready=Ready.read((inRaid or useLegacy or BASTION_UI.raid_ready_check) and p)
@@ -106,7 +126,9 @@ ui.window("Bastion Raid Bars",function()
  local hideGroup=false
  local owner
  if sample then
-  Overlay.draw(p,sample,nil,set,nil,Frame.presentation(p,flags),Managed.read())
+  Overlay.draw(p,sample,nil,set,votes,sampleProfile or Frame.presentation(p,flags),sampleFrame or Managed.read())
+  local manager="Unit Frame Manager##hailstone"
+  if focusManager and ui.SetWindowFocus and ui.WindowUp and ui.WindowUp(manager) then ui.SetWindowFocus(manager) end
  elseif showBars then
   local state=Frame.state(p)
   if state then
@@ -116,6 +138,8 @@ ui.window("Bastion Raid Bars",function()
     and not (managed and managed.clickThrough)
   else Overlay.clear()end
  else Overlay.clear()end
+ focusManager=nil
+ if not Simulation.active then comparing=nil end
  Party.update(hideGroup,owner)
  if showReady then
   local io=ui.GetIO();local scale=C.scale()

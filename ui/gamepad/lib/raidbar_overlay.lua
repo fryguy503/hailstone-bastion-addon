@@ -1,5 +1,7 @@
 -- The live raid display uses copied host observations. Drawing never targets or polls remote actors.
 local Ready=dofile("lib/raid_ready_check.lua")
+local QuickStyle=dofile("lib/raidbar_quick_style.lua")
+local QuickHud=dofile("lib/raidbar_quick_hud.lua")
 local M={message="",pending=nil,ready=Ready}
 local palette={{.12,.56,1},{1,1,.94},{.25,.4,.9},{.13,.7,.3},{.55,.25,.85},{.68,1,.18},{.65,.42,.2},{1,.18,.58},{.86,.08,.24},{1,.55,0},{.7,.2,.7},{1,.2,.2},{.3,.45,1},{0,1,1},{.85,.65,.13},{.65,.3,.3}}
 local classes={"WAR","CLR","PAL","RNG","SHD","DRU","MNK","BRD","ROG","SHM","NEC","WIZ","MAG","ENC","BST","BER"}
@@ -67,6 +69,7 @@ local function clicked(id,hit,enabled,pet)
 end
 
 function M.clear()
+ QuickHud.clear()
  cancel()
  if layoutState or M.pending then
   layout,layoutState,layoutScale,layoutReady,layoutProfile,layoutManaged,M.pending=nil,nil,nil,nil,nil,nil,nil
@@ -268,6 +271,20 @@ local function interact(p,state,tile,hp,x,y,w,h,readiness,enabled,tooltips)
  local pet=tile.pets and tile.pets[1]
  ui.SetCursorScreenPos(x,y)
  local hit=ui.InvisibleButton(data.button,w,h)
+ if state.simulation and tile.quick then
+  -- A sample press changes its own selection only. Never pass it to the
+  -- real target, pet, context menu or raid-management paths below.
+  local sim=state.simulation
+  sim.dragItem()
+  if clicked(data.button,hit,true) and data.online then
+   if sim.selected==data.name then sim.selected=nil else sim.selected=data.name end
+   if ui.Invalidate then ui.Invalidate() end
+  end
+  local hovered=ui.IsItemHovered()
+  if tooltips and hovered then ui.SetTooltip(data.label.."  ·  "..(data.classTag or "")..
+   ((row.group or 0)>0 and "  ·  Group "..row.group or "  ·  Ungrouped")) end
+  return hovered
+ end
  if state.simulation then state.simulation.dragItem();return false end
  if clicked(data.button,hit,enabled,pet) and not manageClick(p,state,row,ui.GetIO()) and data.online then
   target(p,state,row,pet and pet.row)
@@ -281,15 +298,43 @@ local function interact(p,state,tile,hp,x,y,w,h,readiness,enabled,tooltips)
  return enabled and hovered
 end
 
-local function bar(p,state,tile,x,y,w,h,scale,readiness,appearance,healthStyle,enabled,tooltips)
+local function readyBadge(x,y,w,h,scale,badge,readiness)
+ if badge<=0 then return end
+ local bx,by=x+w-badge-3*scale,y+(h-badge)/2
+ ui.DrawRectFilled(bx,by,bx+badge,by+badge,.055,.08,.11,.95,2*scale)
+ local padding=badge*.18
+ Ready.mark(bx+padding,by+padding,badge-padding*2,readiness.status)
+end
+
+local function bar(p,state,tile,x,y,w,h,scale,readiness,appearance,healthStyle,enabled,tooltips,uf,style,targetName)
  local row=tile.row
  ui.SetCursorScreenPos(x,y)
  if row.empty then
+  if tile.quick then
+   local hovered=false
+   if enabled and not state.simulation and M.pending then
+    if clicked(row.button,ui.InvisibleButton(row.button,w,h),enabled) then action(p,state,M.pending.name,1,row.group) end
+    hovered=ui.IsItemHovered()
+   end
+   QuickStyle.empty(tile,x,y,w,h,scale,hovered)
+   return
+  end
   if clicked(row.button,ui.Button(row.button,w,h),enabled) and M.pending then action(p,state,M.pending.name,1,row.group)end
   return
  end
  local data=tile.paint
  local hp=health(row)
+ if tile.quick then
+  local hovered=interact(p,state,tile,hp,x,y,w,h,readiness,enabled,tooltips)
+  local selected=state.simulation and state.simulation.selected or targetName
+  -- A practice check can use the entire readout. In a real raid preserve
+  -- the HP bar and reserve a separate lane for the vote.
+  local badge=readiness and not state.simulation and (tile.quick.width<72 and 10 or 16)*scale or 0
+  QuickStyle.draw(tile,x,y,w,h,scale,hp,percent[hp],roleOrder[row.class_id],hovered,
+   data.online and selected==data.name,badge>0 and badge+3*scale or 0,state.simulation and readiness and readiness.status)
+  readyBadge(x,y,w,h,scale,badge,readiness)
+  return
+ end
  local alpha=tile.dim and .35 or 1
  local fill=hp==127 and healthUnknown or hp<=25 and healthCritical or hp<=50 and healthLow or healthGood
  local style=healthStyle
@@ -332,12 +377,7 @@ local function bar(p,state,tile,x,y,w,h,scale,readiness,appearance,healthStyle,e
   local caption=legacyCaption(data,hp,available)
   ui.DrawText(textX,y+math.max(0,(h-14*scale)/2),textColor[1],textColor[2],textColor[3],alpha,caption,14*scale)
  end
- if badge>0 then
-  local bx,by=x+w-badge-3*scale,y+(h-badge)/2
-  ui.DrawRectFilled(bx,by,bx+badge,by+badge,.055,.08,.11,.95,2*scale)
-  local padding=badge*.18
-  Ready.mark(bx+padding,by+padding,badge-padding*2,readiness.status)
- end
+ readyBadge(x,y,w,h,scale,badge,readiness)
  interact(p,state,tile,hp,x,y,w,h,readiness,enabled,tooltips)
 end
 
@@ -524,6 +564,13 @@ end
 
 function M.draw(p,state,scale,set,readiness,profile,managed)
  local s=state.settings or noRows
+ if profile and profile.quick and s.manage~=1 and s.edit~=1 and state.available==1 then
+  beginInput(state,false)
+  local drawn=QuickHud.draw(M,QuickStyle,bar,tilesFor,p,state,readiness,profile,managed,scale,set)
+  endInput()
+  return drawn
+ end
+ QuickHud.clear()
  if state.available~=1 or s.enabled~=1 or #(state.rows or noRows)==0 then M.clear();return end
  beginInput(state,s.edit==1)
  local io=ui.GetIO()

@@ -1,5 +1,7 @@
 -- The live raid display uses copied host observations. Drawing never targets or polls remote actors.
 local Ready=dofile("lib/raid_ready_check.lua")
+local QuickStyle=dofile("lib/raidbar_quick_style.lua")
+local QuickHud=dofile("lib/raidbar_quick_hud.lua")
 local Style=dofile("lib/raidbar_style.lua")
 local M={message="",pending=nil,ready=Ready}
 local palette={{.12,.56,1},{1,1,.94},{.25,.4,.9},{.13,.7,.3},{.55,.25,.85},{.68,1,.18},{.65,.42,.2},{1,.18,.58},{.86,.08,.24},{1,.55,0},{.7,.2,.7},{1,.2,.2},{.3,.45,1},{0,1,1},{.85,.65,.13},{.65,.3,.3}}
@@ -80,6 +82,7 @@ local function clicked(id,hit,enabled,pet)
 end
 
 function M.clear()
+ QuickHud.clear()
  cancel()
  if M.managed and M.managed.clearAnchor then M.managed.clearAnchor() end
  nativeDrag,nativeEditing=nil,nil
@@ -294,6 +297,20 @@ local function interact(p,state,tile,hp,x,y,w,h,readiness,enabled,tooltips)
  local pet=tile.pets and tile.pets[1]
  ui.SetCursorScreenPos(x,y)
  local hit=ui.InvisibleButton(data.button,w,h)
+ if state.simulation and tile.quick then
+  -- A sample press changes its own selection only. Never pass it to the
+  -- real target, pet, context menu or raid-management paths below.
+  local sim=state.simulation
+  if not inHud then sim.dragItem() end
+  if clicked(data.button,hit,true) and data.online then
+   if sim.selected==data.name then sim.selected=nil else sim.selected=data.name end
+   if ui.Invalidate then ui.Invalidate() end
+  end
+  local hovered=ui.IsItemHovered()
+  if tooltips and hovered then ui.SetTooltip(data.label.."  ·  "..(data.classTag or "")..
+   ((row.group or 0)>0 and "  ·  Group "..row.group or "  ·  Ungrouped")) end
+  return hovered
+ end
  if state.simulation then
   if inHud then clicked(data.button,hit,false) else state.simulation.dragItem() end
   return false
@@ -326,6 +343,15 @@ local function bar(p,state,tile,x,y,w,h,scale,readiness,appearance,healthStyle,e
  local row=tile.row
  if p then ui.SetCursorScreenPos(x,y) end
  if row.empty then
+  if tile.quick then
+   local hovered=false
+   if enabled and not state.simulation and M.pending then
+    if clicked(row.button,ui.InvisibleButton(row.button,w,h),enabled) then action(p,state,M.pending.name,1,row.group) end
+    hovered=ui.IsItemHovered()
+   end
+   QuickStyle.empty(tile,x,y,w,h,scale,hovered)
+   return
+  end
   if style then
    local hovered=false
    if enabled and M.pending then
@@ -338,6 +364,17 @@ local function bar(p,state,tile,x,y,w,h,scale,readiness,appearance,healthStyle,e
  end
  local data=tile.paint
  local hp=health(row)
+ if tile.quick then
+  local hovered=interact(p,state,tile,hp,x,y,w,h,readiness,enabled,tooltips)
+  local selected=state.simulation and state.simulation.selected or targetName
+  -- A practice check can use the entire readout. In a real raid preserve
+  -- the HP bar and reserve a separate lane for the vote.
+  local badge=readiness and not state.simulation and (tile.quick.width<72 and 10 or 16)*scale or 0
+  QuickStyle.draw(tile,x,y,w,h,scale,hp,percent[hp],roleOrder[row.class_id],hovered,
+   data.online and selected==data.name,badge>0 and badge+3*scale or 0,state.simulation and readiness and readiness.status)
+  readyBadge(x,y,w,h,scale,badge,readiness)
+  return
+ end
  local badge=readiness and math.max(0,math.min(16*scale,h-4*scale)) or 0
  if style then
   local hovered=interact(p,state,tile,hp,x,y,w,h,readiness,enabled,tooltips)
@@ -772,6 +809,9 @@ end
 
 local previewHits,previewCache={},{}
 function M.preview(state,profile,managed,x,y,w,h,scale,readiness)
+ if profile and profile.quick and state and state.settings and w>0 and h>0 then
+  return QuickHud.preview(M,QuickStyle,bar,tilesFor,state,profile,x,y,w,h,scale or 1,readiness)
+ end
  local uf=Style.renderer()
  if not uf or not state or not state.settings or w<=0 or h<=0 then return 0,0,noRows end
  local io=ui.GetIO()
@@ -847,8 +887,23 @@ local function drawHud(x,y,w,h,scale,editing)
  opts.live=opts.live and visible
 end
 
+local function quickWindow(opts,body)
+ inHud,checkedDrag=true,false
+ local visible,owner=M.managed.window(opts,body)
+ inHud=false
+ return visible,owner
+end
+
 function M.draw(p,state,scale,set,readiness,profile,managed)
  local s=state.settings or noRows
+ if profile and profile.quick and s.manage~=1 and s.edit~=1 and state.available==1 then
+  beginInput(state,false)
+  local drawn,owner=QuickHud.draw(M,QuickStyle,bar,tilesFor,p,state,readiness,profile,managed,scale,set,quickWindow)
+  endInput()
+  if not drawn and not state.simulation then cancel() end
+  return drawn,owner
+ end
+ QuickHud.clear()
  if state.available~=1 or s.enabled~=1 or #(state.rows or noRows)==0 then M.clear();return end
  beginInput(state,s.edit==1)
  local io=ui.GetIO()

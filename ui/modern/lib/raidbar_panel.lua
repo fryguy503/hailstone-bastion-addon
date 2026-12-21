@@ -58,9 +58,9 @@ local function preview(state,s,scale)
  end
  ui.Spacing();C.note("Off-zone health is unavailable. Click a live overlay bar to target.","muted")
 end
-local function overview(p,s,state,scale)
+local function overview(p,s,state,scale,profile)
  C.section("Raid display","Overlay and mouse behavior")
- M.simulation.controls(scale,state.in_raid==1)
+ M.simulation.controls(scale,state.in_raid==1,nil,profile and profile.quick and M.profiles.quickConfig)
  toggle(p,s,"enabled","Show raid bars")
  if M.groupHiding then toggle(p,s,"hide_group","Hide group frames while raid frames are active") end
  for _,v in ipairs({{"edit","Edit overlay position"},{"clickable","Click bars to target"},{"clickthrough","Let clicks pass through"},
@@ -239,7 +239,15 @@ function M.drawDesign(p,state,scale,profile,revision,element,tab,managed)
   end
   if p.staged and profile then
    local live=state.in_raid==1 and state.raid_count or nil
-   profiled=M.profiles.drawDesign(p,profile,revision,scale,M.invalidate,tab,managed,M.simulation.previewSize(live),live)
+   local quick
+   profiled,quick=M.profiles.drawDesign(p,profile,revision,scale,M.invalidate,tab,managed,M.simulation.previewSize(live),live)
+   if quick then
+    M.simulation.quickSize(live)
+    toggle(p,s,"enabled","Show raid bars")
+    C.note("Choose indicators under Appearance. Move, attach or lock the frame in Arrange.","muted")
+    C.note("Quick layout uses the card sizes above. The frame dimensions below apply to standard layouts.","muted")
+    return
+   end
   else C.section("Raid layout") end
   if not profiled then toggle(p,s,"group_sort","Group raid members by subgroup") end
   if managed then
@@ -268,6 +276,12 @@ function M.drawDesign(p,state,scale,profile,revision,element,tab,managed)
    M.profiles.drawDesign(p,profile,revision,scale,M.invalidate,tab,managed)
   end
  elseif tab=="Appearance" then
+  local selected=p.staged and profile and M.profiles.designProfile(profile,revision,scale) or profile
+  if selected and selected.quick and p.staged then
+   C.section("Raid indicators")
+   M.profiles.drawDesign(p,profile,revision,scale,M.invalidate,tab,managed)
+   return
+  end
   C.section("Raid cards")
   fields("##rb-design-appearance",function()slider(p,s,"background","Card background %",0,100)end)
  elseif tab=="Text slots" then
@@ -283,7 +297,7 @@ function M.drawDesign(p,state,scale,profile,revision,element,tab,managed)
   toggle(p,s,"show_all","Show all raid members")
   toggle(p,s,"show_self","Include yourself in group cards")
   local selected=p.staged and profile and M.profiles.designProfile(profile,revision,scale) or profile
-  local profiled=selected and not selected.legacy
+  local profiled=selected and (selected.quick or not selected.legacy)
   if not profiled and not (managed and managed["extra.geometry"]) then toggle(p,s,"show_empty","Show empty group slots") end
   if ui.CollapsingHeader("Class and health filters##rb-design") then
    if profiled then
@@ -320,7 +334,7 @@ function M.draw(p,state,scale,framed,profile,revision)
  end
  local function controls()
   if state.available~=1 then C.note("Enter the world to configure raid bars.","warn");return end
-  if M.page==1 then overview(p,s,state,scale)elseif M.page==2 then layout(p,s)elseif M.page==3 then rules(p,s,scale)else management(p,state,s,scale)end
+  if M.page==1 then overview(p,s,state,scale,profile)elseif M.page==2 then layout(p,s)elseif M.page==3 then rules(p,s,scale)else management(p,state,s,scale)end
  end
  if width<600*scale then
   C.card("##rb-dashboard",0,body,function()

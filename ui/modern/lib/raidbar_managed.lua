@@ -198,10 +198,10 @@ function M.reference(frame,io,scale,hidingParty)
  return ax,ay,aw,ah
 end
 
-function M.place(frame,io,scale,x,y,w,h,ax,ay,aw,ah,matchedWidth)
+function M.place(frame,io,scale,x,y,w,h,ax,ay,aw,ah,matchedWidth,fixedSize)
  local anchor=frame.anchor or "Default layout"
  local fx,fy=frame.x or 0,frame.y or 0
- if frame["extra.geometry"] then
+ if not fixedSize and frame["extra.geometry"] then
   w,h=(frame.width or w/scale)*scale,(frame.height or h/scale)*scale
  end
  if ax or anchor~="Default layout" or fx~=0 or fy~=0 then

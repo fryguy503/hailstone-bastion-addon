@@ -57,9 +57,9 @@ local function preview(state,s,scale)
  end
  ui.Spacing();C.note("Off-zone health is unavailable. Click a live overlay bar to target.","muted")
 end
-local function overview(p,s,state,scale)
+local function overview(p,s,state,scale,profile)
  C.section("Raid display","Overlay and mouse behavior")
- M.simulation.controls(scale,state.in_raid==1)
+ M.simulation.controls(scale,state.in_raid==1,nil,profile and profile.quick and M.profiles.quickConfig)
  toggle(p,s,"enabled","Show raid bars")
  if M.groupHiding then toggle(p,s,"hide_group","Hide group frames while raid frames are active") end
  for _,v in ipairs({{"edit","Edit overlay position"},{"clickable","Click bars to target"},{"clickthrough","Let clicks pass through"},
@@ -220,7 +220,7 @@ function M.draw(p,state,scale,framed,profile,revision)
  ui.PushStyleVar(ui.StyleVar.FramePadding,6*scale,2*scale);ui.PushStyleVar(ui.StyleVar.ItemSpacing,8*scale,3*scale)
  C.split("##rb-dashboard",width*.5,body,function()
   if state.available~=1 then C.note("Enter the world to configure raid bars.","warn");return end
-   if M.page==1 then overview(p,s,state,scale)elseif M.page==2 then layout(p,s)elseif M.page==3 then rules(p,s,scale)else management(p,state,s,scale)end
+   if M.page==1 then overview(p,s,state,scale,profile)elseif M.page==2 then layout(p,s)elseif M.page==3 then rules(p,s,scale)else management(p,state,s,scale)end
  end,function()preview(state,s,scale)end)
  ui.PopStyleVar(2)
  ui.Separator();C.note(M.message~=""and M.message or state.error~=""and state.error or "Changes save automatically for this character.",M.message~=""and "warn"or "muted")

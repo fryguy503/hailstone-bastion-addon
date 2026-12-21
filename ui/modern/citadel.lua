@@ -123,7 +123,13 @@ ui.window("Bastion",function()
     Commands.clearSelection()
     lastOpen=s.open_revision
     if s.panel=="commands"then page=3 elseif s.panel=="settings"then page=2 elseif s.panel=="tools"or s.panel=="general"or s.panel=="firefell"then page=1 end
-    if s.panel=="raidbars"or s.panel=="citadel_follow"or s.panel=="telegraphs"or s.panel=="gear_score"then BASTION_UI[s.panel]=true end
+    if s.panel=="raidbars" then
+      BASTION_UI.raidbars=true
+      p.citadel("close")
+      Host.InvalidateVisibility()
+      return
+    end
+    if s.panel=="citadel_follow"or s.panel=="telegraphs"or s.panel=="gear_score"then BASTION_UI[s.panel]=true end
   end
   local height=page==3 and 820 or page==2 and 690 or page==1 and s.panel=="firefell"and 640 or 520
   local visible,open=R.begin("Bastion",page==3 and 1100 or 900,height)

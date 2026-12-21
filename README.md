@@ -153,24 +153,30 @@ grant/revoke request for the selected character, including members in another zo
 the Raid window sends no command. The server checks actual raid leadership and reports the result
 in chat; client leadership flags are not treated as proof of permission.
 
-On Modern, `/raidbars`, the Bastion menu, and **Raid frame settings** in a raid member's right-click menu
-open **Unit Frame Manager → Bastion Raid Bars → Design** on clients with native add-on frames.
-Adjust pets, classes, presets and visibility in the inspector. **Apply draft** saves these with the layout.
-**Discard draft** restores the saved choices. Raid management commands still act immediately.
-To enable the overlay, check **Visibility → Show raid bars** and click **Apply draft**.
-The bars appear while you are in a raid, subject to your visibility rules.
+In Modern, `/raidbars` and **Bastion → Raid bars** open **Unit Frame Manager → Bastion Raid Bars**.
+Under **Design → Frame → Layout**, check **Use Quick layout** for compact cards. The initial
+sample outside a raid has 32 members in two columns. At 100% UI scale each card is 84 × 30 pixels
+with a one-pixel gap. Uncheck **Use Quick layout** to return to your existing layout and presets.
 
-To place the bars while **outside a raid**, open `/raidbars`, choose **Members** and click
-**Simulate**. In Modern these controls are above the Design preview. Gamepad and older clients
-have them on **Overview**. Close settings to see the full-size frame on your HUD. Drag an
-unlocked member card to save the frame position. In **Raid simulation**, switch sizes from 6
-to 72 members or click **Stop**. If **Show empty group slots** is on, the layout may reserve
-space for all 12 groups even for a small sample.
+- **Layout** sets the grid, sorting, group number position, card width, height, gap and empty slots.
+  Width ranges from 56 to 180 pixels and height from 20 to 58 at 100% UI scale.
+  **Fit to screen** adjusts the grid for the selected sample size. Check **Show raid bars** to
+  display the bars in a real raid.
+- **Appearance** controls role icons, the leader crown, class colors, your subgroup highlight and
+  low-health warnings. Warnings leave members in place unless you choose **Lowest health**.
+- **Text slots** also offers the group number position. **Visibility** contains filters and raid
+  management. Management actions take effect immediately.
+- **Arrange** moves, attaches or locks the frame. The arrows in the raid header open Arrange.
+  Drag the header to move an unlocked frame. The sliders icon reopens Design.
 
-Simulation uses your saved layout, including automatic size profiles and member filters.
-Apply any draft changes first. The sample works with **Show raid bars** turned off, leaves
-your group window alone and cannot target or manage members. Joining a raid or zoning
-ends the simulation. The position stays saved.
+Outside a raid, choose **Members** (1–72) in the manager preview and press **Simulate** to see
+the layout at full size on the HUD. With Quick layout, use **Raid sample** to try mixed health,
+ready checks, absent members and ungrouped players. Sample clicks never target a player or
+issue a roster command. **Show saved layout** and **Show draft** switch both views together.
+**Apply draft** saves the changes for this character. **Discard draft** drops changes and stops
+the simulation. Closing the manager leaves the simulation visible. Use **Stop simulation** in
+the manager or the orange square in the Quick layout header to end it. Joining a raid or zoning
+also ends the simulation.
 
 Use `/raidbars on`, `/raidbars off` or `/raidbars toggle` to change the setting immediately.
 `/raidbars status` reports whether the bars are enabled and whether you are in a raid.
@@ -178,7 +184,7 @@ It counts rows before the UI applies its visibility rules. If you have rows but 
 check **Hide frame**, **Show in combat** and **Raid visibility rules** under **Visibility**.
 If you change the saved preferences while editing a draft, discard the stale draft before editing again.
 
-Use **Arrange** for position and attachments. Drag a card to move an unlocked frame or use Alt-right-click
+With **Use Quick layout** off, drag a card to move an unlocked frame or use Alt-right-click
 for the HUD menu. Return to the manager to recover a hidden or click-through frame. Enable **Use manager
 geometry** to use the manager's frame size and subgroup columns with the selected Bastion layout.
 **Use manager resource visibility** applies the manager's mana and endurance visibility in place of the chosen
@@ -205,7 +211,8 @@ within each group. Keep **Visibility → Sort members within subgroup** on **ros
 to use this order. Other manager choices override it. In Gamepad, look for both
 **Raid group number** and **Member order** under **Presets & visibility → Layout & text**.
 
-The Modern preview shows the frame size and actual card sizes in pixels.
+The Modern preview shows the frame size and actual card sizes in pixels. Quick layout uses its
+own card sizes. The following controls apply to standard layouts.
 
 - With **Use manager geometry** off, adjust the preset's **Member width**, **Min. member height**
   and spacing. A custom grid has its own dimensions under **Raid grid and pet dimensions**.
@@ -226,8 +233,10 @@ you edit the preset for that size. Changes affect every range that uses that pre
 The first matching visibility rule controls whether
 each member is shown, dimmed, or hidden. The **Visibility** switch **Hide group frames while raid frames are
 active** is per-character and off by default. The Group HUD returns when the live raid frames stop drawing.
-Gamepad and clients without a manager open Raid Bar Settings directly. Older Modern managers use **Add-on
-Settings** and the legacy overlay controls. Their **Presets & visibility** page has its own draft.
+Gamepad and clients without a manager open **Raid Bar Settings**. In **Presets & visibility →
+Presets & size**, check **Use Quick layout**, then change settings under **Layout & text**.
+Apply the draft, then use **Overview → Simulate** to try the saved layout. Older Modern managers
+use **Add-on Settings** and the legacy overlay controls.
 Temporary management ends on zoning. Holding Shift, Alt or Ctrl for management never also targets a member.
 
 Open **Bastion → Tools → Raids & adventures → Raid Ready Check** to start or end a check as raid leader.

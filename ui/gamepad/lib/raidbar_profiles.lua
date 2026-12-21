@@ -1,5 +1,6 @@
 local C = dofile("lib/citadel_style.lua")
-local M = {}
+local M = {quickConfig = dofile("lib/raidbar_quick_config.lua")}
+local Quick = dofile("lib/raidbar_quick.lua")
 
 local presetIds = {"default", "small", "compact", "super", "notitles", "healer", "wide", "strip", "flat"}
 local presets = {
@@ -147,6 +148,8 @@ function M.decode(blob)
       config.healthStyle = value
     elseif key == "g" and groupLabels[value] then
       config.groupAnchor = value
+    elseif key == "q" then
+      config.quick = M.quickConfig.decode(split(value))
     elseif key == "sort" and sortLabels[value] then
       config.customSort = value
     elseif key == "s" then
@@ -197,6 +200,7 @@ function M.encode(config)
     "v=" .. (visibilityLabels[visibility.preset] and visibility.preset or "custom") .. ","
       .. (presenceLabels[visibility.presence] and visibility.presence or "raid") .. ","
       .. (actionLabels[visibility.fallback] and visibility.fallback or "show")}
+  if config.quick then parts[#parts + 1] = "q=" .. M.quickConfig.encode(config.quick) end
   if groupLabels[config.groupAnchor] and config.groupAnchor ~= "off" then
     parts[#parts + 1] = "g=" .. config.groupAnchor
   end
@@ -372,6 +376,9 @@ end
 
 local function drawPresets(draft)
   C.section("Raid layout")
+  if Quick.enable(M.quickConfig, draft, edited) then
+    return
+  end
   local useProfiles, changed = ui.Checkbox("Use layout profiles", not draft.legacy)
   if changed then draft.legacy = not useProfiles; edited() end
   if draft.legacy then C.note("Using your existing raid bar layout.", "muted") end
@@ -538,6 +545,11 @@ local function updatePreview()
   editor.previewLabel = geometry and geometry.label or "Existing raid bar layout"
   editor.previewDetail = geometry and (geometry.width .. " x " .. geometry.height .. " px  |  " .. geometry.columns ..
     (geometry.grouped and " subgroups per row" or " members per row"))
+  if draft.quick then
+    local q = draft.quick
+    editor.previewLabel = M.quickConfig.labels[q.layout]
+    editor.previewDetail = q.width .. " x " .. q.height .. " px  |  " .. M.quickConfig.labels[q.sort]
+  end
   for i, row in ipairs(samples) do editor.previewModes[i] = M.visibility(draft, row, 1) end
 end
 
@@ -565,7 +577,15 @@ end
 
 local pageDrawers = {drawPresets, drawLayout, drawRules}
 local function drawPage()
-  pageDrawers[editor.page](editor.draft)
+  if editor.page == 2 and editor.draft.quick then
+    Quick.layout(M.quickConfig, editor.draft.quick, editor.scale, editor.size, edited)
+    Quick.indicators(M.quickConfig, editor.draft.quick, editor.scale, edited)
+  else
+    pageDrawers[editor.page](editor.draft)
+    if editor.page == 1 and editor.draft.quick then
+      C.note("Set card sizes, sorting and indicators under Layout & text.", "muted")
+    end
+  end
 end
 
 local function drawTabs(scale)

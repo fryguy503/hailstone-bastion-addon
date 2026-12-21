@@ -37,6 +37,7 @@ for _,pack in ipairs({"modern","gamepad"}) do
   end,
  }
  local h=Host.new(root,pack,check,p)
+ assert(loadfile(root.."/tests/raidbar_quick_style_test.lua"))()(check)
  local managerRev,managerReads,published=0,0,0
  local managerRaw={}
  local fighting=false

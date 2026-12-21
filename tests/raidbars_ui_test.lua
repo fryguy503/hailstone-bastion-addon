@@ -809,7 +809,7 @@ for _,pack in ipairs({"modern","gamepad"}) do
   local count=0
   for label in pairs(h.rendered) do if label:match("^##raidactor:") then count=count+1 end end
   local scale=pack=="gamepad" and 2/3 or 1
-  check(h.windowFlags[tray] and h.windowFlags[overlay] and count==n and h.readyBadges==0,
+  check((h.windowFlags[tray]~=nil)==(pack=="gamepad") and h.windowFlags[overlay] and count==n and h.readyBadges==0,
    pack.." did not draw "..n.." members on the actual HUD")
   check(math.abs(h.bars[1].width-width*scale)<.01,"Simulation used the wrong automatic size profile")
  end
@@ -827,6 +827,7 @@ for _,pack in ipairs({"modern","gamepad"}) do
  h.combos["Members##rb-live-preview"]=true
  for _,choice in ipairs({{12,172},{36,126},{72,110},{24,138}}) do
   h.selects[choice[1].."##rb-preview"]=true
+  if pack=="modern" then h.frame(settings) end
   h.frame(hud)
   expect(choice[1],choice[2])
  end
@@ -836,11 +837,14 @@ for _,pack in ipairs({"modern","gamepad"}) do
  local saved=profile
  profile=saved.."|v=all,raid,hide";revision=revision+1
  h.frame(hud);h.frame(hud)
- check(h.texts["Filters hide all sample members."] and not h.windowFlags[overlay] and h.windowFlags[tray],
+ check(not h.windowFlags[overlay],"Filtered roster still occupies the HUD")
+ if pack=="modern" then h.frame(settings) end
+ check(h.texts["Filters hide all sample members."] and (h.windowFlags[tray] or h.rendered["Stop simulation##rb-simulate"]),
   "Filtering every member left no explanation or way to stop")
  profile=saved.."|o=compact,empty:1";revision=revision+1
  h.frame(hud);h.frame(hud)
  expect(24,138)
+ if pack=="modern" then h.frame(settings) end
  check(h.texts["Empty slots reserve space for all 12 groups."],"Missing full grid explanation")
  profile=saved;revision=revision+1
  if pack=="gamepad" then
@@ -857,7 +861,10 @@ for _,pack in ipairs({"modern","gamepad"}) do
   h.frame(hud)
   check(#writes==1 and s.enabled==0,"Sample drag did not save just the scaled position")
  end
- h.buttons["Stop##rb-sim-stop"]=true
+ if pack=="modern" then
+  h.buttons["Stop simulation##rb-simulate"]=true
+  h.frame(settings)
+ else h.buttons["Stop##rb-sim-stop"]=true end
  h.frame(hud);h.frame(hud)
  check(not h.windowFlags[tray] and not h.windowFlags[overlay],"Stop left the simulated HUD up")
  start()
@@ -883,6 +890,11 @@ for _,pack in ipairs({"modern","gamepad"}) do
  h.frame(hud)
  check(not h.windowFlags[tray] and not h.windowFlags[overlay],"Sample came back after leaving the raid")
  h.restore()
+end
+
+for _,pack in ipairs({"modern","gamepad"}) do
+ assert(loadfile(root.."/tests/raidbar_quick_sample.lua"))(root,pack)
+ assert(loadfile(root.."/tests/raidbar_quick_ui_test.lua"))(root,pack,Host,check)
 end
 
 print("Raid rich two-pack UI: "..count.." checks passed")

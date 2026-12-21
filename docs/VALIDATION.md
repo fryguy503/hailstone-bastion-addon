@@ -1,5 +1,15 @@
 # Bastion validation
 
+## Unreleased
+
+- Modern and Gamepad Lua tests cover Quick layout sizing, group numbers, sorting,
+  save and discard, simulated ready checks, and fitting 72 members at 56 × 20.
+  Modern tests also cover draft comparison, rollback, and switching to a real roster fixture.
+- The offline Hailstone viewer rendered the Modern Unit Frame Manager and HUD together
+  with a simulated add-on and 32 members. The draft and HUD matched at 84 × 30,
+  108 × 36 and 56 × 20 pixels. The smallest two-column layout measured 113 × 368
+  including its header. No live server was used.
+
 ## 1.5.0
 
 - All 45 Windows x64 add-on suites passed. Modern and Gamepad tests checked all six

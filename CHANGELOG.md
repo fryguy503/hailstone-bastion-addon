@@ -1,5 +1,13 @@
 # Changes
 
+## Unreleased
+
+- In **Unit Frame Manager → Bastion Raid Bars**, enable **Use Quick layout** for compact cards
+  with group numbers, role icons, a leader crown and low-health warnings. Cards default to
+  84 × 30 pixels and can shrink to 56 × 20. Simulate 1–72 members
+  on the HUD and compare the draft with the saved layout. Gamepad includes Quick layout in
+  **Raid Bar Settings → Presets & visibility**.
+
 ## 1.5.0
 
 - **Raid group number** puts a member's subgroup on the left or right edge of the
