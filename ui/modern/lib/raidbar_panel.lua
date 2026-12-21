@@ -221,6 +221,10 @@ local profilePages={"Overview","Layout","Class rules","Manage","Presets & visibi
 function M.drawDesign(p,state,scale,profile,revision,element,tab,managed)
  C=Citadel.manager
  local s=p.draft or state.settings or {}
+ if element=="health" and tab=="Layout" then
+  C.note("Width is a percentage of the space inside the card. An inside health readout needs at least 13 px of bar height.","muted")
+  return
+ end
  if element=="mana" or element=="endurance" then
   if tab=="Visibility" then
    toggle(p,s,element,element=="mana" and "Show observed raid mana" or "Show observed raid endurance")
@@ -238,6 +242,15 @@ function M.drawDesign(p,state,scale,profile,revision,element,tab,managed)
    profiled=M.profiles.drawDesign(p,profile,revision,scale,M.invalidate,tab,managed,M.simulation.previewSize(live),live)
   else C.section("Raid layout") end
   if not profiled then toggle(p,s,"group_sort","Group raid members by subgroup") end
+  if managed then
+   if managed.match and managed.attach and managed.attach~="Screen" then
+    C.note("Match attached width uses the attached frame's width when available.","muted")
+   end
+   if not profiled and not managed["extra.geometry"] then
+    C.note("The custom grid sets member sizes. To use Frame width and Frame height, enable Use manager geometry under Visibility.","muted")
+   end
+   C.note("Cards expand to fit names, bars and padding. Change the gauge itself under Health → Layout.","muted")
+  end
   toggle(p,s,"show_pets","Show raid pets")
   if s.show_pets==1 then toggle(p,s,"combine_pets","Place pets under their owner") end
   C.note("Use Arrange to move or attach the live raid frame.","muted")
@@ -245,7 +258,7 @@ function M.drawDesign(p,state,scale,profile,revision,element,tab,managed)
   if ui.CollapsingHeader(dimensions) then
    fields("##rb-design-grid",function()
     if not profiled and not (managed and managed["extra.geometry"]) then
-     slider(p,s,"bar_width","Member width",0,500);slider(p,s,"bar_height","Member height",0,80)
+     slider(p,s,"bar_width","Member width",0,500);slider(p,s,"bar_height","Min. member height",0,80)
      slider(p,s,"rows","Rows per column",1,72);slider(p,s,"columns","Maximum columns",1,72)
     end
     slider(p,s,"pet_width","Pet width",0,500);slider(p,s,"pet_height","Pet height",0,50)
@@ -258,6 +271,7 @@ function M.drawDesign(p,state,scale,profile,revision,element,tab,managed)
   C.section("Raid cards")
   fields("##rb-design-appearance",function()slider(p,s,"background","Card background %",0,100)end)
  elseif tab=="Text slots" then
+  if profile then M.profiles.drawDesign(p,profile,revision,scale,M.invalidate,tab,managed) end
   if not (managed and managed.nameColor) then toggle(p,s,"class_colors","Class-colored raid names") end
  elseif tab=="Visibility" then
   C.section("Raid visibility")

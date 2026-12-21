@@ -126,7 +126,14 @@ local function action(p,state,name,kind,group)
  M.pending=nil
 end
 local function byName(a,b)
- return paint(a).name<paint(b).name
+ local left,right=paint(a),paint(b)
+ if left.folded==right.folded then return left.name<right.name end
+ return (left.folded or left.name)<(right.folded or right.name)
+end
+local function byGroup(a,b)
+ local ag,bg=a.group or 0,b.group or 0
+ if ag==bg then return byName(a,b) end
+ return bg==0 or ag~=0 and ag<bg
 end
 local function byHealth(a,b)
  local ah,bh=health(a),health(b)
@@ -140,11 +147,15 @@ local function byRole(a,b)
  local ar,br=roleOrder[a.class_id or 0] or 3,roleOrder[b.class_id or 0] or 3
  return ar==br and byName(a,b) or ar<br
 end
+local orders={group=byGroup,class=byClass,roles=byRole,name=byName,health=byHealth}
+local function memberOrder(appearance,profile)
+ local sort=appearance and appearance.sort or profile and profile.customSort
+ if sort=="health" and appearance and appearance.stable then return nil end
+ return orders[sort]
+end
 function M.cards(state,appearance,profile,visibility)
  local s=state.settings or noRows;local list=state.rows or noRows;local cards={}
- local sort=appearance and appearance.sort
- if sort=="health" and appearance.stable then sort="roster" end
- local order=sort=="health" and byHealth or sort=="name" and byName or sort=="class" and byClass or sort=="roles" and byRole
+ local order=memberOrder(appearance,profile)
  local grouped=s.manage==1 or appearance==nil and s.group_sort==1 or appearance and appearance.grouped
  local showEmpty=appearance==nil and s.show_empty==1 or appearance and appearance.empty
  if profile and s.manage~=1 and M.profiles.filtersMembers(profile) then
@@ -197,7 +208,7 @@ function M.cards(state,appearance,profile,visibility)
   end
   for i,row in ipairs(list)do
    local index=math.floor((i-1)/per)+1
-    if not cards[index]then cards[index]={label="Class priority",rows={}}end
+    if not cards[index]then cards[index]={label=order and "Raid members" or "Class priority",rows={}}end
    table.insert(cards[index].rows,row)
   end
  end
@@ -346,21 +357,34 @@ local function bar(p,state,tile,x,y,w,h,scale,readiness,appearance,healthStyle,e
  local textColor=appearance and appearance.nameColor or ((state.settings.class_colors==1 or appearance and appearance.classColors) and data.online and data.class)
  if not textColor then textColor=data.online and nameLive or nameUnavailable end
  local available=w-8*scale-(badge>0 and badge+3*scale or 0)
+ local textX=x+4*scale
+ if tile.groupText then
+  local font=math.min(12*scale,h-2*scale,available/3)
+  if font>0 then
+   local lane=font*1.5
+   local gx=tile.groupRight and textX+available-lane or textX
+   local gy=y+scale+(h-font-2*scale)*tile.groupY
+   ui.DrawRectFilled(gx,gy,gx+lane,gy+font,.04,.06,.08,.8*alpha,2*scale)
+   ui.DrawText(gx+(lane-font*.6*#tile.groupText)/2,gy,1,1,1,alpha,tile.groupText,font)
+   available=available-lane-2*scale
+   if not tile.groupRight then textX=textX+lane+2*scale end
+  end
+ end
  if appearance and appearance.compact then
   local font=math.min((appearance.font or 12)*scale,h-2*scale)
   local dy=y+(h-font)/2
   local readout=appearance.percent and percent[hp]
   local readoutWidth=readout and 2.8*font or 0
   if readout and available>readoutWidth then
-   ui.DrawText(x+4*scale+available-readoutWidth,dy,.94,.94,.94,alpha,readout,font)
+   ui.DrawText(textX+available-readoutWidth,dy,.94,.94,.94,alpha,readout,font)
   else readoutWidth=0 end
   if appearance.showName~=false and available>readoutWidth then
    local label=compactCaption(data,row,available-readoutWidth,appearance,font)
-   ui.DrawText(x+4*scale,dy,textColor[1],textColor[2],textColor[3],alpha,label,font)
+   ui.DrawText(textX,dy,textColor[1],textColor[2],textColor[3],alpha,label,font)
   end
  else
   local caption=legacyCaption(data,hp,available)
-  ui.DrawText(x+4*scale,y+math.max(0,(h-14*scale)/2),textColor[1],textColor[2],textColor[3],alpha,caption,14*scale)
+  ui.DrawText(textX,y+math.max(0,(h-14*scale)/2),textColor[1],textColor[2],textColor[3],alpha,caption,14*scale)
  end
  readyBadge(x,y,w,h,scale,badge,readiness)
  interact(p,state,tile,hp,x,y,w,h,readiness,enabled,tooltips)
@@ -369,6 +393,13 @@ end
 local function tilesFor(row,profile,group,visibility)
  if row.empty then return {row=row, pets=noRows} end
  local tile={row=row,paint=paint(row),dim=visibility[row]=="dim",pets=noRows}
+ -- Roster order can change independently of subgroup membership.
+ local anchor=profile and profile.groupAnchor
+ if anchor and anchor~="off" and row.pet~=1 and (row.group or 0)>=1 and row.group<=12 then
+  tile.groupText=tostring(row.group)
+  tile.groupRight=anchor:sub(2)=="r"
+  tile.groupY=anchor:sub(1,1)=="t" and 0 or anchor:sub(1,1)=="b" and 1 or .5
+ end
  if row.pets and #row.pets>0 then
   local pets={}
   for _,pet in ipairs(row.pets) do
@@ -505,6 +536,7 @@ local function measure(state,s,scale,readiness,appearance,profile,uf,style,petSt
  if appearance then mana,endurance=appearance.mana,appearance.endurance end
  local title=appearance and appearance.title
  local hasMember=false
+ local minHeight,maxHeight
  local activeIds=style and {}
  for i,card in ipairs(cards)do
   local counts=readiness and card.group and readiness.groups[card.group]
@@ -523,7 +555,12 @@ local function measure(state,s,scale,readiness,appearance,profile,uf,style,petSt
    if style then
     if readiness and not row.empty and row.pet~=1 then tile.readyLane=19 end
     if preview then tile.drawId="##raidpreview:"..i..":"..j end
-    tile.height=Style.layout(uf,tile,style,width,height,scale)
+    if row.pet==1 then tile.height=Style.layout(uf,tile,petStyle,petWidth,petHeight,scale)
+    else tile.height=Style.layout(uf,tile,style,width,height,scale) end
+    if preview and not row.empty and row.pet~=1 then
+     minHeight=math.min(minHeight or tile.height,tile.height)
+     maxHeight=math.max(maxHeight or tile.height,tile.height)
+    end
     tile.extent=tile.height
     if tile.paint then activeIds[tile.paint.button]=true end
     for k,pet in ipairs(tile.pets) do
@@ -534,7 +571,7 @@ local function measure(state,s,scale,readiness,appearance,profile,uf,style,petSt
     end
    else
     local resources=(tile.mana and 1 or 0)+(tile.endurance and 1 or 0)
-    tile.extent=height+resources*5*scale+#tile.pets*(petHeight+2*scale)
+    tile.extent=(row.pet==1 and petHeight or height)+resources*5*scale+#tile.pets*(petHeight+2*scale)
    end
    offset=offset+tile.extent+memberGap
   end
@@ -561,8 +598,8 @@ local function measure(state,s,scale,readiness,appearance,profile,uf,style,petSt
   naturalW=contentWidth+(windowPadding and 2*windowPadding or (compact and 18 or 22)*scale),
   naturalH=contentHeight+1+(windowPadding and 2*windowPadding or (compact and 16 or 44)*scale),
   windowPadding=windowPadding,scrollbar=scrollbar,appearance=appearance,title=title,
-  hasMember=hasMember,style=style,petStyle=petStyle,
-  sensitive=profile and M.profiles.vitalSensitive(profile),sortHealth=appearance and not appearance.stable and appearance.sort=="health",
+  hasMember=hasMember,style=style,petStyle=petStyle,minHeight=minHeight,maxHeight=maxHeight,
+  sensitive=profile and M.profiles.vitalSensitive(profile),sortHealth=memberOrder(appearance,profile)==byHealth,
   sortGrouped=appearance and appearance.grouped,healthStyle=appearance and appearance.healthStyle or profile and profile.healthStyle,
   countTitle=state.raid_count and "Raid  ·  "..state.raid_count.."/72" or "Raid"}
 end
@@ -587,7 +624,7 @@ local function vitalsChanged(state,measured,profile,uf,scale)
     or tile.following and byHealth(tile.following,row)) then return true end
    if measured.style then
     local height
-    if tile.nested then
+    if tile.nested or row.pet==1 then
      height=Style.layout(uf,tile,measured.petStyle,measured.petWidth,measured.petHeight,scale)
     else
      height=Style.layout(uf,tile,measured.style,measured.width,measured.height,scale)
@@ -652,6 +689,8 @@ end
 -- The same measured positions drive the live window, Arrange and Design.
 -- The preview has a separate identity namespace and never registers buttons.
 local function addHit(hits,tile,x,y,w,h)
+ if y>=hits.bottom then return end
+ h=math.min(h,hits.bottom-y)
  local i=hits.count+1
  local hit=hits[i] or {}
  hit.x,hit.y,hit.w,hit.h,hit.row=x,y,w,h,tile.row
@@ -707,9 +746,12 @@ local function drawCards(measured,p,state,uf,readiness,scale,ox,oy,w,enabled,too
     if not clip or (yy<bottom and yy+tile.extent*ratio>top) then
      local actor=tile.paint
      local member=readiness and actor and tile.row.pet~=1 and actor.folded and readiness.members[actor.folded]
-     local tileHeight=(tile.height or measured.height)*ratio
-     if hits and not tile.row.empty then addHit(hits,tile,bx,yy,width,tileHeight) end
-     bar(p,state,tile,bx,yy,width,tileHeight,scale,member,appearance,measured.healthStyle,enabled,tooltips,uf,measured.style,targetName)
+     local isPet=tile.row.pet==1
+     local tileWidth=isPet and petWidth or width
+     local tileHeight=(tile.height or isPet and measured.petHeight or measured.height)*ratio
+     if hits and not tile.row.empty then addHit(hits,tile,bx,yy,tileWidth,tileHeight) end
+     bar(p,state,tile,bx,yy,tileWidth,tileHeight,scale,member,appearance,measured.healthStyle,enabled,tooltips,uf,
+      isPet and measured.petStyle or measured.style,targetName)
      local resourceY=yy+tileHeight
      if not uf then
       if tile.mana then resourceY=resource(tile,1,bx,resourceY,width,scale) end
@@ -753,18 +795,29 @@ function M.preview(state,profile,managed,x,y,w,h,scale,readiness)
   cache.width,cache.height,cache.attachment,cache.font=io.width,io.height,aw,io.fontRevision
  end
  local sample=cache.layout
- local naturalW,naturalH=sample.naturalW+(sample.scrollbar or 0),sample.naturalH
- local ratio=math.min(1,w/math.max(1,naturalW),h/math.max(1,naturalH))
+ local frameW=math.min(io.width,math.max(100*scale,sample.naturalW+(sample.scrollbar or 0)))
+ -- Fixed frames scroll on the HUD. Show the same viewport in Design while
+ -- retaining the full roster preview for automatically sized presets.
+ local fixed=managed["extra.geometry"] and managed.height
+ local frameH=fixed and math.min(io.height,math.max(20,fixed)*scale) or sample.naturalH
+ local ratio=math.min(1,w/math.max(1,frameW),h/math.max(1,frameH))
  local padding=(sample.windowPadding or 0)*ratio
- previewHits.count=0
+ local right,bottom=x+frameW*ratio,y+frameH*ratio
+ previewHits.count,previewHits.bottom=0,bottom
  Style.beginPaint()
- ui.PushClipRect(x,y,x+w,y+h,true)
+ ui.PushClipRect(x,y,right,bottom,true)
  if ui.SetWindowFontScale then ui.SetWindowFontScale(scale*ratio/(io.uiScale or 1)) end
- drawCards(sample,nil,state,uf,readiness,scale*ratio,x+padding,y+padding,naturalW*ratio,false,false,nil,nil,nil,nil,ratio,previewHits)
+ drawCards(sample,nil,state,uf,readiness,scale*ratio,x+padding,y+padding,frameW*ratio,false,false,x,y,right,bottom,ratio,previewHits)
  if ui.SetWindowFontScale then ui.SetWindowFontScale(1) end
  ui.PopClipRect()
+ if fixed then
+  ui.DrawRect(x,y,right,bottom,.42,.61,.76,.65,2,1)
+  if sample.naturalH>frameH+.5 then
+   ui.DrawRectFilled(right-6*scale*ratio,y,right,y+frameH*ratio*frameH/sample.naturalH,.42,.61,.76,.65,2)
+  end
+ end
  for i=previewHits.count+1,#previewHits do previewHits[i]=nil end
- return naturalW,naturalH,previewHits
+ return frameW,frameH,previewHits,sample.width,sample.minHeight,sample.maxHeight
 end
 
 local hudOptions={}

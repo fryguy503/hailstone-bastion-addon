@@ -38,7 +38,7 @@ function M.draw(context,settings,profile,Profiles,Overlay,scale,encoded,inRaid,l
  local x,y=ui.GetCursorScreenPos()
  local w,h=ui.GetContentRegionAvail()
  h=math.max(1,h-28*context.scale)
- local width,height,hits=Overlay.preview(scene.state,profile,scene.managed,x,y,w,h,scale,scene.ready)
+ local width,height,hits,cardWidth,low,high=Overlay.preview(scene.state,profile,scene.managed,x,y,w,h,scale,scene.ready)
  for _,hit in ipairs(hits) do
   if hit.row and hit.row.name and ui.IsMouseHoveringRect(hit.x,hit.y,hit.x+hit.w,hit.y+hit.h) then
    ui.SetTooltip(hit.row.name)
@@ -47,7 +47,12 @@ function M.draw(context,settings,profile,Profiles,Overlay,scale,encoded,inRaid,l
  end
  ui.SetCursorScreenPos(x,y)
  ui.Dummy(w,h)
- ui.TextDisabled(string.format("%s   %.0f x %.0f px",id and id.label or "Custom grid",width,height))
+ local label=string.format("%s   %.0f x %.0f px",id and id.label or "Custom grid",width,height)
+ if low then
+  local cardHeight=low==high and string.format("%.0f",low) or string.format("%.0f–%.0f",low,high)
+  label=label..string.format("   Cards %.0f x %s px",cardWidth,cardHeight)
+ end
+ ui.TextDisabled(label)
  return width,height
 end
 return M

@@ -104,7 +104,14 @@ local function action(p,state,name,kind,group)
  M.pending=nil
 end
 local function byName(a,b)
- return paint(a).name<paint(b).name
+ local left,right=paint(a),paint(b)
+ if left.folded==right.folded then return left.name<right.name end
+ return (left.folded or left.name)<(right.folded or right.name)
+end
+local function byGroup(a,b)
+ local ag,bg=a.group or 0,b.group or 0
+ if ag==bg then return byName(a,b) end
+ return bg==0 or ag~=0 and ag<bg
 end
 local function byHealth(a,b)
  local ah,bh=health(a),health(b)
@@ -118,11 +125,15 @@ local function byRole(a,b)
  local ar,br=roleOrder[a.class_id or 0] or 3,roleOrder[b.class_id or 0] or 3
  return ar==br and byName(a,b) or ar<br
 end
+local orders={group=byGroup,class=byClass,roles=byRole,name=byName,health=byHealth}
+local function memberOrder(appearance,profile)
+ local sort=appearance and appearance.sort or profile and profile.customSort
+ if sort=="health" and appearance and appearance.stable then return nil end
+ return orders[sort]
+end
 function M.cards(state,appearance,profile,visibility)
  local s=state.settings or noRows;local list=state.rows or noRows;local cards={}
- local sort=appearance and appearance.sort
- if sort=="health" and appearance.stable then sort="roster" end
- local order=sort=="health" and byHealth or sort=="name" and byName or sort=="class" and byClass or sort=="roles" and byRole
+ local order=memberOrder(appearance,profile)
  local grouped=s.manage==1 or appearance==nil and s.group_sort==1 or appearance and appearance.grouped
  local showEmpty=appearance==nil and s.show_empty==1 or appearance and appearance.empty
  if profile and s.manage~=1 and M.profiles.filtersMembers(profile) then
@@ -174,7 +185,7 @@ function M.cards(state,appearance,profile,visibility)
   end
   for i,row in ipairs(list)do
    local index=math.floor((i-1)/per)+1
-    if not cards[index]then cards[index]={label="Class priority",rows={}}end
+    if not cards[index]then cards[index]={label=order and "Raid members" or "Class priority",rows={}}end
    table.insert(cards[index].rows,row)
   end
  end
@@ -292,21 +303,34 @@ local function bar(p,state,tile,x,y,w,h,scale,readiness,appearance,healthStyle,e
  if not textColor then textColor=data.online and nameLive or nameUnavailable end
  local badge=readiness and math.max(0,math.min(16*scale,h-4*scale)) or 0
  local available=w-8*scale-(badge>0 and badge+3*scale or 0)
+ local textX=x+4*scale
+ if tile.groupText then
+  local font=math.min(12*scale,h-2*scale,available/3)
+  if font>0 then
+   local lane=font*1.5
+   local gx=tile.groupRight and textX+available-lane or textX
+   local gy=y+scale+(h-font-2*scale)*tile.groupY
+   ui.DrawRectFilled(gx,gy,gx+lane,gy+font,.04,.06,.08,.8*alpha,2*scale)
+   ui.DrawText(gx+(lane-font*.6*#tile.groupText)/2,gy,1,1,1,alpha,tile.groupText,font)
+   available=available-lane-2*scale
+   if not tile.groupRight then textX=textX+lane+2*scale end
+  end
+ end
  if appearance and appearance.compact then
   local font=math.min((appearance.font or 12)*scale,h-2*scale)
   local dy=y+(h-font)/2
   local readout=appearance.percent and percent[hp]
   local readoutWidth=readout and 2.8*font or 0
   if readout and available>readoutWidth then
-   ui.DrawText(x+4*scale+available-readoutWidth,dy,.94,.94,.94,alpha,readout,font)
+   ui.DrawText(textX+available-readoutWidth,dy,.94,.94,.94,alpha,readout,font)
   else readoutWidth=0 end
   if appearance.showName~=false and available>readoutWidth then
    local label=compactCaption(data,row,available-readoutWidth,appearance,font)
-   ui.DrawText(x+4*scale,dy,textColor[1],textColor[2],textColor[3],alpha,label,font)
+   ui.DrawText(textX,dy,textColor[1],textColor[2],textColor[3],alpha,label,font)
   end
  else
   local caption=legacyCaption(data,hp,available)
-  ui.DrawText(x+4*scale,y+math.max(0,(h-14*scale)/2),textColor[1],textColor[2],textColor[3],alpha,caption,14*scale)
+  ui.DrawText(textX,y+math.max(0,(h-14*scale)/2),textColor[1],textColor[2],textColor[3],alpha,caption,14*scale)
  end
  if badge>0 then
   local bx,by=x+w-badge-3*scale,y+(h-badge)/2
@@ -320,6 +344,13 @@ end
 local function tilesFor(row,profile,group,visibility)
  if row.empty then return {row=row, pets=noRows} end
  local tile={row=row,paint=paint(row),dim=visibility[row]=="dim",pets=noRows}
+ -- Roster order can change independently of subgroup membership.
+ local anchor=profile and profile.groupAnchor
+ if anchor and anchor~="off" and row.pet~=1 and (row.group or 0)>=1 and row.group<=12 then
+  tile.groupText=tostring(row.group)
+  tile.groupRight=anchor:sub(2)=="r"
+  tile.groupY=anchor:sub(1,1)=="t" and 0 or anchor:sub(1,1)=="b" and 1 or .5
+ end
  if row.pets and #row.pets>0 then
   local pets={}
   for _,pet in ipairs(row.pets) do
@@ -394,8 +425,8 @@ local function measure(state,s,scale,readiness,appearance,profile,io)
   width=math.max(42*scale,(appearance.fitWidth-(appearance.padding or 8)*2-(columns-1)*(appearance.groupGap or 4)-2*columns)*scale/columns)
  end
  local height=dimension(appearance,s,"height","bar_height",28)*scale
- local petWidth=s.pet_width>0 and math.min(s.pet_width*scale,width) or width
- if not appearance and s.pet_width>0 then petWidth=s.pet_width*scale end
+ local petWidth=(s.pet_width or 0)>0 and math.min(s.pet_width*scale,width) or width
+ if not appearance and (s.pet_width or 0)>0 then petWidth=s.pet_width*scale end
  local petHeight=dimension(nil,s,"height","pet_height",12)*scale
  local compact=appearance and appearance.compact
  local inset=(compact and 1 or 4)*scale
@@ -428,7 +459,7 @@ local function measure(state,s,scale,readiness,appearance,profile,io)
    tile.mana=mana and not row.empty and row.pet~=1
    tile.endurance=endurance and not row.empty and row.pet~=1
    local resources=(tile.mana and 1 or 0)+(tile.endurance and 1 or 0)
-   tile.extent=height+resources*5*scale+#tile.pets*(petHeight+2*scale)
+   tile.extent=(row.pet==1 and petHeight or height)+resources*5*scale+#tile.pets*(petHeight+2*scale)
    offset=offset+tile.extent+memberGap
   end
   card.height=offset
@@ -438,7 +469,7 @@ local function measure(state,s,scale,readiness,appearance,profile,io)
  return {cards=cards,width=width,height=height,petWidth=petWidth,petHeight=petHeight,cardWidth=cardWidth,
   visibility=visibility,tiles=indexTiles(cards,s.manage==1 or appearance and appearance.grouped),hasMember=hasMember,contentHeight=contentHeight,naturalW=columns*cardWidth+(columns-1)*horizontalGap+(compact and 18 or 22)*scale,
   naturalH=contentHeight+(compact and 16 or 44)*scale,appearance=appearance,title=title,
-  sensitive=profile and M.profiles.vitalSensitive(profile),sortHealth=appearance and not appearance.stable and appearance.sort=="health",
+  sensitive=profile and M.profiles.vitalSensitive(profile),sortHealth=memberOrder(appearance,profile)==byHealth,
   sortGrouped=appearance and appearance.grouped,healthStyle=appearance and appearance.healthStyle or profile and profile.healthStyle,
   countTitle=state.raid_count and "Raid  ·  "..state.raid_count.."/72" or "Raid"}
 end
@@ -588,8 +619,10 @@ function M.draw(p,state,scale,set,readiness,profile,managed)
      if not clip or (yy<bottom and yy+tile.extent>top) then
       local actor=tile.paint
       local member=readiness and actor and tile.row.pet~=1 and actor.folded and readiness.members[actor.folded]
-      bar(p,state,tile,bx,yy,width,height,scale,member,appearance,layout.healthStyle,enabled,tooltips)
-      local resourceY=yy+height
+      local isPet=tile.row.pet==1
+      local tileHeight=isPet and layout.petHeight or height
+      bar(p,state,tile,bx,yy,isPet and petWidth or width,tileHeight,scale,member,appearance,layout.healthStyle,enabled,tooltips)
+      local resourceY=yy+tileHeight
       if tile.mana then resourceY=resource(tile,1,bx,resourceY,width,scale) end
       if tile.endurance then resourceY=resource(tile,2,bx,resourceY,width,scale) end
       for _,pet in ipairs(tile.pets) do

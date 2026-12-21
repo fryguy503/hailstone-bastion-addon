@@ -45,8 +45,12 @@ local styles, styleLabels = {"hailstone", "class", "subdued"},
   {hailstone = "Hailstone Default", class = "Class Health", subdued = "Subdued"}
 local directions, directionLabels = {"right", "left", "down", "up"},
   {right = "Right", left = "Left", down = "Down", up = "Up"}
-local sorts, sortLabels = {"roster", "name", "health"},
-  {roster = "Roster order", name = "Name", health = "Lowest health"}
+local groupAnchors = {"off", "tl", "tr", "cl", "cr", "bl", "br"}
+local groupLabels = {off = "Off", tl = "Top left", tr = "Top right", cl = "Center left",
+  cr = "Center right", bl = "Bottom left", br = "Bottom right"}
+local sorts, sortLabels = {"roster", "group", "class", "roles", "name", "health"},
+  {roster = "Roster order", group = "Group", class = "Class", roles = "Type",
+   name = "Alphabetical", health = "Lowest health"}
 local visibilityIds = {"all", "combat", "triage", "my-group", "available", "support", "critical", "custom"}
 local visibilityLabels = {all = "All members", combat = "Combat only", triage = "Triage", ["my-group"] = "My subgroup",
   available = "Available members", support = "Tanks & healers", critical = "Critical only", custom = "Custom"}
@@ -104,7 +108,7 @@ local function defaults()
   local mapping = {}
   for _, tier in ipairs(tiers) do mapping[tier[1]] = tier[3] end
   return {legacy = true, selected = "default", automatic = false, sizes = mapping, layouts = {},
-    healthStyle = "hailstone", visibility = newVisibility("all")}
+    healthStyle = "hailstone", groupAnchor = "off", customSort = "roster", visibility = newVisibility("all")}
 end
 
 local function validRule(condition, action, value)
@@ -141,6 +145,10 @@ function M.decode(blob)
       config.selected = value
     elseif key == "h" and styleLabels[value] then
       config.healthStyle = value
+    elseif key == "g" and groupLabels[value] then
+      config.groupAnchor = value
+    elseif key == "sort" and sortLabels[value] then
+      config.customSort = value
     elseif key == "s" then
       local mapping = split(value)
       for index, tier in ipairs(tiers) do
@@ -189,6 +197,12 @@ function M.encode(config)
     "v=" .. (visibilityLabels[visibility.preset] and visibility.preset or "custom") .. ","
       .. (presenceLabels[visibility.presence] and visibility.presence or "raid") .. ","
       .. (actionLabels[visibility.fallback] and visibility.fallback or "show")}
+  if groupLabels[config.groupAnchor] and config.groupAnchor ~= "off" then
+    parts[#parts + 1] = "g=" .. config.groupAnchor
+  end
+  if sortLabels[config.customSort] and config.customSort ~= "roster" then
+    parts[#parts + 1] = "sort=" .. config.customSort
+  end
   for index, row in ipairs(visibility.rules or {}) do
     if index > maxRules then break end
     local rule = validRule(row.condition, row.action, row.value)
@@ -334,6 +348,12 @@ local function edited()
   editor.version = editor.version + 1
 end
 
+local function drawGroupNumber(draft)
+  ui.SetNextItemWidth(ui.GetContentRegionAvail() * 0.52)
+  local anchor = choose("Raid group number##rbprof", draft.groupAnchor, groupAnchors, groupLabels)
+  if anchor ~= draft.groupAnchor then draft.groupAnchor = anchor; edited() end
+end
+
 local function restoreDraft(encoded)
   editor.draft = M.decode(encoded)
   editor.visibilityPreset = editor.draft.visibility.preset
@@ -383,7 +403,20 @@ local function changeLayout(draft, id, key, value)
   edited()
 end
 
+local function drawOrder(draft, geometry)
+  local current = draft.legacy and draft.customSort or geometry.sort
+  ui.SetNextItemWidth(ui.GetContentRegionAvail() * 0.55)
+  local sort = choose("Member order##rbprof", current, sorts, sortLabels)
+  if sort ~= current then
+    if draft.legacy then draft.customSort = sort; edited()
+    else changeLayout(draft, geometry.id, "sort", sort) end
+  end
+  if sort == "roles" then C.note("Tanks first, then healers, then DPS. Ties are alphabetical.", "muted")
+  elseif sort == "group" then C.note("Groups 1–12, then ungrouped members. Names are alphabetical within each group.", "muted") end
+end
+
 local function drawLayout(draft)
+  drawGroupNumber(draft)
   local geometry = editorLayout()
   local id = geometry.id
   C.section("Layout overrides", geometry.label)
@@ -400,11 +433,10 @@ local function drawLayout(draft)
       if changed then changeLayout(draft, id, key, value) end
     end
   end
-  local sort = choose("Member order##rbprof", geometry.sort, sorts, sortLabels)
+  drawOrder(draft, geometry)
   local direction = geometry.grouped and "Grow groups##rbprof" or "Grow members##rbprof"
   local growth = choose(direction, geometry.growth, directions, directionLabels)
   if growth ~= geometry.growth then changeLayout(draft, id, "growth", growth) end
-  if sort ~= geometry.sort then changeLayout(draft, id, "sort", sort) end
   for i, field in ipairs(toggleFields) do
     local value, changed = ui.Checkbox(toggleLabels[i], geometry[field[1]])
     if changed then changeLayout(draft, id, field[1], value) end

@@ -233,7 +233,7 @@ if unitFrameFile and loadfile(unitFrameFile) then
   TextSize=function(value)return #value*7,14 end,
   Fit=function(value)return value end,
   Bar=function(id,x,y,right,bottom,_,fraction,color)
-   h.bars[#h.bars+1]={id=id,value=fraction,width=right-x,height=bottom-y,red=color[1]}
+   h.bars[#h.bars+1]={id=id,value=fraction,x=x,width=right-x,height=bottom-y,red=color[1]}
   end}
  local loaded=assert(loadfile(unitFrameFile,"t",setmetatable({modern={},dofile=function(path)
   check(path=="lib/theme.lua","Unexpected core renderer dependency")
@@ -609,6 +609,97 @@ if unitFrameFile and loadfile(unitFrameFile) then
  paint()
  check(layouts==baselineLayouts+2,"One pet delta remeasured unrelated actors")
  loaded.LiveLayout=liveLayout
+
+ -- A three-column flat grid with a header and an inside health readout.
+ -- Compare the pack's actual card and bar rectangles with the Design preview.
+ do
+  data={available=1,settings=old,local_group=1,rows={},raid_count=32,display_revision=1}
+  for i=1,32 do
+   data.rows[i]={name=i==1 and row.name or "Ally"..i,spawn_id=i,incarnation="1",class_id=1,
+    group=i==1 and 12 or (i-1)//6+1,health_known=1,health=100}
+  end
+  local function settingsFor(width,height,minimum,barHeight,percent)
+   return {["extra.geometry"]=true,width=width,height=height,columns=3,["extra.member-height"]=minimum,
+    gap=4,barGap=1,padding=4,textSize="Small",nameSlot="Header",showHeader=false,showRoles=false,
+    ["health.height"]=barHeight,["health.width"]=percent,["health.readoutPlace"]="Inside bar"}
+  end
+  local function render()
+   cards,h.bars={},{}
+   paint()
+   local w,hgt,visible,cw,low,high=overlayModule.preview(data,baseline,config,0,0,1000,700,1,nil)
+   check(math.abs(w-nextOptions.width)<.01 and hgt==nextOptions.height,"Design size differs from the live raid frame")
+   check(math.abs(cw-cards[1].width)<.01 and low==cards[1].height and high==low,"Wrong card size in preview footer")
+   for _,rect in ipairs(visible) do check(rect.y+rect.h<=hgt+.01,"Preview tooltip crossed the frame edge") end
+   return #visible
+  end
+  baseline=profiles.decode("RP1|l=0|p=flat|o=flat,columns:3,width:104,height:22,title:0")
+  config=settingsFor(390,300,22,13,100)
+  local visible=render()
+  check(nextOptions.width==390 and nextOptions.height==300 and visible<32 and visible>0,
+   "Short manager frame did not clip the preview")
+  local narrow=cards[1].width
+  check(cards[1].height==34 and cards[4].y-cards[1].y==38 and h.bars[1].height==13,
+   "Card did not fit the header, bar, padding and member spacing")
+  config=settingsFor(690,500,22,8,50)
+  check(render()==32 and nextOptions.height==500 and nextOptions.width==690 and math.abs(cards[1].width-narrow-100)<.01,
+   "Manager frame size did not update three columns or show all members")
+  check(h.bars[1].height==13 and math.abs(h.bars[1].width-(cards[1].width-8)*.5)<1,
+   "Manager ignored bar width or the minimum height for an inside readout")
+  config=settingsFor(690,500,54,23,75)
+  render()
+  check(cards[1].height==54 and h.bars[1].height==23 and math.abs(h.bars[1].width-(cards[1].width-8)*.75)<1,
+   "Minimum card height and gauge dimensions did not apply independently")
+  config=settingsFor(690,500,54,13,100)
+  config["extra.geometry"]=false
+  render()
+  check(cards[1].width==104 and cards[1].height==34,"Manager sizes overrode the preset with geometry off")
+  baseline=profiles.decode("RP1|l=0|p=flat|o=flat,columns:3,width:134,height:44,memberGap:6,groupGap:5,title:0")
+  render()
+  check(cards[1].width==134 and cards[1].height==44 and cards[4].y-cards[1].y==50 and cards[2].x-cards[1].x==141,
+   "Preset width, height or member and column spacing did not update")
+
+  local drawText=ui.DrawText
+  local digit
+  ui.DrawText=function(x,y,r,g,b,a,value,font)
+   if value=="12" then digit={x=x,y=y,size=font} end
+   drawText(x,y,r,g,b,a,value,font)
+  end
+  for _,anchor in ipairs({"tl","cl","bl","tr","cr","br","off"}) do
+   baseline=profiles.decode("RP1|l=0|p=flat|o=flat,columns:3,width:104,height:44,title:0|g="..anchor)
+   cards,h.bars,digit={},{},nil
+   paint(result)
+   local first,bar=cards[1],h.bars[1]
+   check((digit~=nil)==(anchor~="off"),"Managed HUD did not honor the number option")
+   if digit then
+    local center=digit.y+digit.size/2-first.y
+    local level=center<first.height*.4 and "t" or center>first.height*.6 and "b" or "c"
+    local isLeft=digit.x<bar.x
+    check(level..(isLeft and "l" or "r")==anchor,"Managed HUD number in wrong position")
+    check(digit.x>=first.x and digit.x+digit.size<=first.x+first.width-19 and
+     (isLeft and digit.x+digit.size<=bar.x or digit.x>=bar.x+bar.width),
+     "Subgroup 12 overlapped the health bar or ready marker")
+    local live=digit
+    digit=nil
+    local _,_,rects=overlayModule.preview(data,baseline,config,0,0,240,160,1,result)
+    local k=rects[1].w/first.width
+    check(digit and k<1 and math.abs((digit.x-rects[1].x)-(live.x-first.x)*k)<.01
+     and math.abs((digit.y-rects[1].y)-(live.y-first.y)*k)<.01,"Scaled preview moved the group number")
+   end
+  end
+  ui.DrawText=drawText
+  old.pet_width,old.pet_height=68,25
+  data.rows[1].pets={{name="Nested",group=12,pet=1,spawn_id=90,incarnation="7",health=50,health_known=1}}
+  data.rows[2]={name="Separate",group=12,pet=1,spawn_id=91,incarnation="8",health=60,health_known=1}
+  data.display_revision=2
+  config=settingsFor(390,500,34,13,100)
+  cards={}
+  paint()
+  local _,_,withPets=overlayModule.preview(data,baseline,config,0,0,1000,700,1,nil)
+  for i=2,3 do
+   check(cards[i].width==68 and cards[i].height==25 and withPets[i].w==68 and withPets[i].h==25,
+    "Managed HUD and preview did not both use the pet dimensions")
+  end
+ end
  modern=previousModern
  h.restore()
 end

@@ -34,7 +34,8 @@ end
 local function drawDesign(_,_,_,context)
  if not context then return end
  local element,tab=context.element,context.tab
- if element~="Frame" and not ((element=="mana" or element=="endurance") and tab=="Visibility") then return end
+ if element~="Frame" and not (element=="health" and tab=="Layout")
+  and not ((element=="mana" or element=="endurance") and tab=="Visibility") then return end
  local p,state,flags=settingsState()
  if not state then return end
  local profile,revision=Frame.presentation(p,flags)

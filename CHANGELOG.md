@@ -1,5 +1,15 @@
 # Changes
 
+## Unreleased
+
+- **Raid group number** puts a member's subgroup on the left or right edge of the
+  card. **Member order** now offers Group, Class, Type and Alphabetical in Modern
+  and Gamepad. Type lists tanks first, followed by healers and DPS.
+- The Modern preview respects fixed frame height and shows actual card sizes.
+  With manager geometry enabled, member spacing controls the gaps between cards
+  and bar spacing controls the resources inside each card. Pet dimensions now
+  work for separate pets as well as pets shown under their owners.
+
 ## 1.4.2
 
 - **Roster strip** and **Flat grid** now place individual members according to

@@ -1,5 +1,15 @@
 # Bastion validation
 
+## Unreleased
+
+- All 45 Windows x64 add-on suites passed. Modern and Gamepad tests checked all six
+  number positions, groups 1–12, unassigned members, pets, saved settings, and Group,
+  Class, Type and Alphabetical order using the HUD's actual target positions.
+- The Modern unit frame renderer drew a synthetic 32-member, three-column raid.
+  Tests compared HUD and Design dimensions at 390 × 300 and 690 × 500, checked
+  minimum card height, gauge width and height, spacing, clipping, separate and
+  nested pet dimensions and scaled labels with a ready check. No live server was used.
+
 ## 1.4.2
 
 - All 45 Windows x64 add-on suites passed. Modern and Gamepad Lua fixtures covered

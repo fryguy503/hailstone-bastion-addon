@@ -21,6 +21,16 @@ for _, pack in ipairs({"modern", "gamepad"}) do
   check(Profiles.preset(Profiles.decode("RP2|l=0"), 24) == nil, "Unknown presentation schema was accepted")
   check(Profiles.preset(Profiles.decode("RP1|l=0|\n"), 24) == nil, "A multiline profile was accepted")
   check(Profiles.preset(Profiles.decode("RP1|l=0|" .. string.rep("a", 4096)), 24) == nil, "An oversized profile was accepted")
+  check(config.groupAnchor == "off" and Profiles.decode("RP1|g=unknown").groupAnchor == "off"
+    and not Profiles.encode(config):find("|g=", 1, true), "An old or invalid profile enabled raid group numbers")
+  check(config.customSort == "roster" and Profiles.decode("RP1|l=1|sort=unknown").customSort == "roster"
+    and not Profiles.encode(config):find("|sort=", 1, true), "An old or invalid profile changed the custom grid order")
+  for _, anchor in ipairs({"tl", "cl", "bl", "tr", "cr", "br"}) do
+    local numbered = Profiles.decode("RP1|l=1|g=" .. anchor)
+    local saved = Profiles.decode(Profiles.encode(numbered))
+    check(numbered.groupAnchor == anchor and saved.groupAnchor == anchor and saved.legacy,
+      "Raid group number anchor did not round-trip independently of layout profiles")
+  end
 
   local automatic = Profiles.decode("RP1|l=0|a=1|s=small,compact,wide,super")
   for _, pair in ipairs({{1, "small"}, {12, "small"}, {13, "compact"}, {30, "compact"}, {31, "wide"},
@@ -103,6 +113,7 @@ for _, pack in ipairs({"modern", "gamepad"}) do
   check(h.texts["Existing raid bar layout"] and #requests == 0, "Discard did not restore the legacy preview")
   choose("Layout preset##rbprofile", "Healer grid", "healer")
   click("Layout & text##raidprofiles-page")
+  choose("Raid group number##rbprof", "Bottom right", "br")
   h.sliders["Member width##rbprof-width"] = 183
   frame()
   choose("Health appearance##rbprof", "Subdued", "subdued")
@@ -114,6 +125,7 @@ for _, pack in ipairs({"modern", "gamepad"}) do
     "Apply omitted the native revision or did not hand back its committed config")
   geometry = Profiles.preset(accepted[1], 24)
   check(geometry.id == "healer" and geometry.width == 183 and geometry.healthStyle == "subdued", "Apply lost per-preset layout or independent style")
+  check(accepted[1].groupAnchor == "br" and config.groupAnchor == "off", "Apply lost the raid group number or changed the original")
 
   config, revision = accepted[1], revision + 1
   frame()
@@ -125,6 +137,10 @@ for _, pack in ipairs({"modern", "gamepad"}) do
   click("Apply draft##rbprof")
   check(#requests == beforeRevert, "Reverting a visibility threshold left the draft dirty")
   click("Layout & text##raidprofiles-page")
+  choose("Raid group number##rbprof", "Off", "off")
+  click("Discard draft##rbprof")
+  click("Apply draft##rbprof")
+  check(#requests == beforeRevert and config.groupAnchor == "br", "Discard changed the saved number anchor")
   h.sliders["Member width##rbprof-width"] = 184
   frame()
   h.sliders["Member width##rbprof-width"] = 183
@@ -157,6 +173,27 @@ for _, pack in ipairs({"modern", "gamepad"}) do
   click("Apply draft##rbprof")
   check(#accepted[1].visibility.rules == 0 and Profiles.visibility(accepted[1], member, 1) == "dim",
     "Clear or default action was not saved")
+
+  config, revision = accepted[1], revision + 1
+  click("Presets & size##raidprofiles-page")
+  choose("Layout preset##rbprofile", "Flat grid", "flat")
+  click("Layout & text##raidprofiles-page")
+  for _, order in ipairs({{"Group", "group"}, {"Class", "class"}, {"Type", "roles"}, {"Alphabetical", "name"}}) do
+    choose("Member order##rbprof", order[1], order[2])
+    click("Apply draft##rbprof")
+    config, revision = Profiles.decode(accepted[2]), revision + 1
+    local preset = Profiles.preset(config, 24)
+    check(preset.id == "flat" and preset.sort == order[2] and config.customSort == "roster",
+      pack .. " failed to save " .. order[1] .. " order specifically for Flat grid")
+  end
+  h.boxes["Use layout profiles"] = false
+  click("Presets & size##raidprofiles-page")
+  click("Layout & text##raidprofiles-page")
+  choose("Member order##rbprof", "Type", "roles")
+  click("Apply draft##rbprof")
+  local custom = Profiles.decode(accepted[2])
+  check(custom.legacy and custom.customSort == "roles" and custom.layouts.flat.sort == "name",
+    "Saving a custom grid order changed the active geometry or overwrote the Flat grid order")
   h.restore()
 end
 

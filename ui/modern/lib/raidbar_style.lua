@@ -146,7 +146,11 @@ function M.layout(uf, tile, c, width, minimum, scale)
   end
   -- Reserve the same lane for all members until the check closes. The native
   -- unit renderer places its percent inside the bar, independently of the header.
+  local font = fontSizes[c.textSize] or fontSizes.Default
   local inner = math.max(1, width / scale - c.padding * 2 - (tile.readyLane or 0))
+  -- Keep the number outside every text slot, including inside-bar readouts.
+  tile.groupLane = tile.groupText and math.min(font * 1.5 + 2, inner / 2) or 0
+  inner = math.max(1, inner - tile.groupLane)
   local layout = uf.LiveLayout(c, entries, inner, tile.styleLayout)
   local status = hp == 0 and "Dead" or hp == nil and (inner < 135 and "N/A" or "Unavailable") or nil
   local name = data.name
@@ -166,7 +170,6 @@ function M.layout(uf, tile, c, width, minimum, scale)
   end
   if headerStatus then table.insert(parts, 1, headerStatus) end
   local details = #parts > 0 and table.concat(parts, "  ") or nil
-  local font = fontSizes[c.textSize] or fontSizes.Default
   tile.styleHeader = (headerName or details) and font + 3 or 0
   tile.styleLayout, tile.styleFont = layout, font
   tile.styleName, tile.styleStatus = name, status
@@ -276,6 +279,16 @@ function M.draw(uf, tile, c, x, y, width, height, scale, hovered, selected, rese
   local left, inner = x + padding, math.max(1, width - 2 * padding)
   local name, header = tile.styleHeaderName, tile.styleHeaderText
   local font = tile.styleFont * scale
+  if tile.groupText then
+    local lane = tile.groupLane * scale
+    local size = math.min(font, lane / 1.5, height - 2 * scale)
+    local gx = tile.groupRight and left + inner - reserved - lane or left
+    local inset = math.min(padding, (height - size) / 2)
+    local gy = y + inset + (height - size - 2 * inset) * tile.groupY
+    cardText(uf, "Center", gx, gy, lane, alpha, size, tile.groupText, c.textColor, tile, "groupFit")
+    if not tile.groupRight then left = left + lane end
+    inner = inner - lane
+  end
   if tile.styleHeader > 0 then
     local usable = math.max(1, inner - reserved)
     local nameWidth = header and usable * (tile.styleStatus and .32 or .54) or usable

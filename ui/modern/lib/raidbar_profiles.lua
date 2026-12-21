@@ -29,7 +29,7 @@ local layoutFields = {
   "growth", "mineFirst", "stable",
 }
 local geometryFields = {
-  columns = {"Columns", 1, 12}, width = {"Member width", 80, 500}, height = {"Member height", 16, 80},
+  columns = {"Columns", 1, 12}, width = {"Member width", 80, 500}, height = {"Min. member height", 16, 80},
   groupGap = {"Group spacing", 0, 32}, memberGap = {"Member spacing", 0, 16},
 }
 local toggleFields = {
@@ -44,8 +44,12 @@ local styles, styleLabels = {"hailstone", "class", "subdued"},
   {hailstone = "Hailstone Default", class = "Class Health", subdued = "Subdued"}
 local directions, directionLabels = {"right", "left", "down", "up"},
   {right = "Right", left = "Left", down = "Down", up = "Up"}
-local sorts, sortLabels = {"roster", "name", "health"},
-  {roster = "Roster order", name = "Name", health = "Lowest health"}
+local groupAnchors = {"off", "tl", "tr", "cl", "cr", "bl", "br"}
+local groupLabels = {off = "Off", tl = "Top left", tr = "Top right", cl = "Center left",
+  cr = "Center right", bl = "Bottom left", br = "Bottom right"}
+local sorts, sortLabels = {"roster", "group", "class", "roles", "name", "health"},
+  {roster = "Roster order", group = "Group", class = "Class", roles = "Type",
+   name = "Alphabetical", health = "Lowest health"}
 local visibilityIds = {"all", "combat", "triage", "my-group", "available", "support", "critical", "custom"}
 local visibilityLabels = {all = "All members", combat = "Combat only", triage = "Triage", ["my-group"] = "My subgroup",
   available = "Available members", support = "Tanks & healers", critical = "Critical only", custom = "Custom"}
@@ -103,7 +107,7 @@ local function defaults()
   local mapping = {}
   for _, tier in ipairs(tiers) do mapping[tier[1]] = tier[3] end
   return {legacy = true, selected = "default", automatic = false, sizes = mapping, layouts = {},
-    healthStyle = "hailstone", visibility = newVisibility("all")}
+    healthStyle = "hailstone", groupAnchor = "off", customSort = "roster", visibility = newVisibility("all")}
 end
 
 local function validRule(condition, action, value)
@@ -140,6 +144,10 @@ function M.decode(blob)
       config.selected = value
     elseif key == "h" and styleLabels[value] then
       config.healthStyle = value
+    elseif key == "g" and groupLabels[value] then
+      config.groupAnchor = value
+    elseif key == "sort" and sortLabels[value] then
+      config.customSort = value
     elseif key == "s" then
       local mapping = split(value)
       for index, tier in ipairs(tiers) do
@@ -188,6 +196,12 @@ function M.encode(config)
     "v=" .. (visibilityLabels[visibility.preset] and visibility.preset or "custom") .. ","
       .. (presenceLabels[visibility.presence] and visibility.presence or "raid") .. ","
       .. (actionLabels[visibility.fallback] and visibility.fallback or "show")}
+  if groupLabels[config.groupAnchor] and config.groupAnchor ~= "off" then
+    parts[#parts + 1] = "g=" .. config.groupAnchor
+  end
+  if sortLabels[config.customSort] and config.customSort ~= "roster" then
+    parts[#parts + 1] = "sort=" .. config.customSort
+  end
   for index, row in ipairs(visibility.rules or {}) do
     if index > maxRules then break end
     local rule = validRule(row.condition, row.action, row.value)
@@ -334,6 +348,12 @@ local function edited()
   cachedLayouts[editor.draft] = nil
 end
 
+local function drawGroupNumber(draft)
+  ui.SetNextItemWidth(ui.GetContentRegionAvail() * 0.52)
+  local anchor = choose("Raid group number##rbprof", draft.groupAnchor, groupAnchors, groupLabels)
+  if anchor ~= draft.groupAnchor then draft.groupAnchor = anchor; edited() end
+end
+
 local function restoreDraft(encoded)
   editor.draft = M.decode(encoded)
   editor.visibilityPreset = editor.draft.visibility.preset
@@ -385,11 +405,31 @@ local function changeLayout(draft, id, key, value)
   edited()
 end
 
+local function drawOrder(draft, geometry, managed)
+  if managed and managed.sort and managed.sort ~= "roster" then
+    C.note("The manager sorts by " .. managed.sort .. ". Choose roster under Visibility → Sort members within subgroup to use Member order.", "muted")
+    return
+  end
+  local current = draft.legacy and draft.customSort or geometry.sort
+  ui.SetNextItemWidth(ui.GetContentRegionAvail() * 0.55)
+  local sort = choose("Member order##rbprof", current, sorts, sortLabels)
+  if sort ~= current then
+    if draft.legacy then draft.customSort = sort; edited()
+    else changeLayout(draft, geometry.id, "sort", sort) end
+  end
+  if sort == "roles" then C.note("Tanks first, then healers, then DPS. Ties are alphabetical.", "muted")
+  elseif sort == "group" then C.note("Groups 1–12, then ungrouped members. Names are alphabetical within each group.", "muted") end
+  if not draft.legacy and sort == "health" then
+    local stable, toggled = ui.Checkbox("Keep healer targets in roster order##rbprof", geometry.stable)
+    if toggled then changeLayout(draft, geometry.id, "stable", stable) end
+  end
+end
+
 local function drawLayout(draft, managed, inline)
+  if not inline then drawGroupNumber(draft) end
   local geometry = editorLayout()
   local id = geometry.id
   local managerGrid = managed and managed["extra.geometry"]
-  local managerSort = managed and managed.sort
   C.section(geometry.label, inline and draft.automatic and ("Editing the preset for " .. editor.size .. " members.") or nil)
   local grouped, changed = ui.Checkbox("Group members into subgroups##rbprof", geometry.grouped)
   if changed then changeLayout(draft, id, "grouped", grouped) end
@@ -417,25 +457,17 @@ local function drawLayout(draft, managed, inline)
       if toggled then changeLayout(draft, id, "empty", empty) end
     end
   end
-  if managerSort and managerSort ~= "roster" then
-    C.note("The manager sorts by " .. managerSort .. ". Set Sort members within subgroup to roster under Visibility to use this preset's order.", "muted")
-  else
-    local sort = choose("Member order##rbprof", geometry.sort, sorts, sortLabels)
-    if sort ~= geometry.sort then changeLayout(draft, id, "sort", sort) end
-    if sort == "health" then
-      local stable, toggled = ui.Checkbox("Keep healer targets in roster order##rbprof", geometry.stable)
-      if toggled then changeLayout(draft, id, "stable", stable) end
-    end
-  end
-  if inline and not ui.CollapsingHeader("Per-preset overrides##rb-profile") then return end
+  drawOrder(draft, geometry, managed)
   for _, key in ipairs(layoutFields) do
     local field = geometryFields[key]
     if field and key ~= "columns" and not managerGrid then
       local label = not grouped and key == "groupGap" and "Column spacing##rbprof-groupGap" or sliderLabels[key]
+      if inline then ui.SetNextItemWidth(ui.GetContentRegionAvail() * 0.50) end
       local value, moved = ui.SliderInt(label, geometry[key], field[2], field[3])
       if moved then changeLayout(draft, id, key, value) end
     end
   end
+  if inline and not ui.CollapsingHeader("Per-preset overrides##rb-profile") then return end
   for i, field in ipairs(toggleFields) do
     local key = field[1]
     if not (managerGrid and key == "title") then
@@ -620,11 +652,16 @@ end
 function M.drawDesign(p, config, revision, scale, onSave, tab, managed, size, live)
   C = Citadel.manager
   syncEditor(config, revision, scale)
-  if tab == "Layout" then
+  if tab == "Text slots" then
+    drawGroupNumber(editor.draft)
+    C.note("Show each member’s subgroup (1–12). The separate Group digits checkbox formats large values such as 1,000.", "muted")
+  elseif tab == "Layout" then
     drawPresets(editor.draft)
     if p.staged then
       editor.size = size
-      if not editor.draft.legacy then
+      if editor.draft.legacy then
+        drawOrder(editor.draft, nil, managed)
+      else
         drawLayout(editor.draft, managed, true)
         if live and live > 0 and presetId(editor.draft, live) ~= presetId(editor.draft, size) then
           C.note("Your raid uses " .. presetLabels[presetId(editor.draft, live)] .. ". Select Live size under Members to edit it.", "warn")

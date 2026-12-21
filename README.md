@@ -188,13 +188,35 @@ anchor's width and wraps subgroups when that width is narrow.
 In Modern, open **Design → Frame → Layout** and enable **Use layout profiles**.
 For example, choose **Roster strip**, set **Members per row** to 4 and choose
 **Grow members → Right** to fill each row first or **Down** to fill each column first.
-Use **Member order** to sort by roster, name or lowest health. To keep groups together,
-enable **Group members into subgroups** and set **Subgroups per row** and **Grow groups**.
+To keep groups together, enable **Group members into subgroups** and set
+**Subgroups per row** and **Grow groups**.
 Choose **Apply draft** to update the HUD. A narrow screen or attachment can fit fewer columns.
 
-With **Use manager geometry** on, set the column count using the manager's **Subgroups per row**.
-Under **Visibility**, keep **Sort members within subgroup** on **roster** to use the preset's
-member order. Other choices override it.
+Under **Frame → Text slots → Raid group number**, choose a top, center or bottom
+position on either side of the card. The number follows the member's subgroup (1–12)
+across layouts. Pets, empty slots and ungrouped members have no number. Choose **Off**
+to hide it. The separate **Group digits** checkbox formats large values such as 1,000.
+
+Under **Frame → Layout → Member order**, choose **Roster order**, **Group**, **Class**,
+**Type**, **Alphabetical** or **Lowest health**. **Group** puts ungrouped members last.
+**Class** uses the game's class order. **Type** puts tanks first, then healers, then DPS.
+Names break ties alphabetically. Flat layouts sort the whole raid. Subgroup cards sort
+within each group. Keep **Visibility → Sort members within subgroup** on **roster**
+to use this order. Other manager choices override it. In Gamepad, look for both
+**Raid group number** and **Member order** under **Presets & visibility → Layout & text**.
+
+The Modern preview shows the frame size and actual card sizes in pixels.
+
+- With **Use manager geometry** off, adjust the preset's **Member width**, **Min. member height**
+  and spacing. A custom grid has its own dimensions under **Raid grid and pet dimensions**.
+- With **Use manager geometry** on under **Visibility**, set **Frame width**, **Frame height**,
+  **Subgroups per row** and **Minimum member height (manager)** under **Layout**.
+  A short frame scrolls. **Match attached width** takes priority when the attachment is visible.
+- Set the gauge's **Height** and **Width in slot (%)** under **Health → Layout**.
+  Cards grow to fit names, bars and padding. An inside health readout needs at least 13 px
+  of bar height at normal scale.
+- **Pet width** and **Pet height** apply both to separate pet cards and to pets under
+  their owners. Set width to 0 to match the member card.
 
 **Auto-select by raid size** assigns presets to the 1–12, 13–30, 31–48 and 49–72
 member ranges. The full roster count selects the range. In Modern, **Members → Live size**

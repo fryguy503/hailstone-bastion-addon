@@ -7,7 +7,7 @@ local registered=ui.managed_frame_register and ui.managed_frame_settings and ui.
  options={
   {key="geometry",label="Use manager geometry",kind="toggle",value=false},
   {key="resource-visibility",label="Use manager resource visibility",kind="toggle",value=false},
-  {key="member-height",label="Member height",kind="integer",value=28,low=16,high=80},
+  {key="member-height",label="Minimum member height (manager)",kind="integer",value=28,low=16,high=80},
   {key="health-style",label="Health style",kind="choice",value="From Bastion",
    options={"From Bastion","Hailstone Default","Class Health","Subdued"}},
  },
@@ -132,7 +132,7 @@ function M.appearance(frame,profile,s)
   layout.useLegacySize=false
   layout.columns=frame.columns or layout.columns
   layout.groupGap=frame.gap or layout.groupGap or 4
-  layout.memberGap=frame.barGap or layout.memberGap
+  layout.memberGap=frame.gap or layout.memberGap
   if frame.width then
    layout.fitWidth=frame.width
    layout.padding=frame.padding or 8

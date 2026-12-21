@@ -553,10 +553,10 @@ do
  h.combos["Member order##rbprof"]=true
  h.frame("Design")
  check(h.texts["Roster strip"] and not h.rendered["Members per row##rbprof-columns"] and
-  not h.rendered["Member width##rbprof-width"] and not h.rendered["Name##Member order##rbprofname"],
+  not h.rendered["Member width##rbprof-width"] and not h.rendered["Alphabetical##Member order##rbprofname"],
   "Manager-owned dimensions or sorting had competing preset controls")
  context.settings={sort="roster"}
- h.selects["Name##Member order##rbprofname"]=true
+ h.selects["Alphabetical##Member order##rbprofname"]=true
  h.frame("Design")
  check(request("status") and request("apply") and #writes==5 and writes[5].fields=="",
   "Profile changes leaked into legacy settings or did not apply")
@@ -566,6 +566,115 @@ do
  check(active.columns==4 and active.sort=="name" and active.growth=="left"
   and profiles.preset(saved,72).columns==5 and not saved.layouts.compact,
   "Apply wrote layout changes to the wrong raid size")
+
+ context.serial,context.tab,presentation=4,"Text slots",writes[5].layout
+ local function number(label,id)
+  h.combos={["Raid group number##rbprof"]=true}
+  h.selects={[label.."##Raid group number##rbprof"..id]=true}
+  h.frame("Design")
+  check(request("status"),"The raid group number did not stage in Text slots")
+ end
+ number("Top left","tl")
+ check(request("discard") and #writes==5,"Discard saved the raid group number")
+ h.frame("Design")
+ check(not request("status"),"Discard retained a number in the draft")
+ number("Center right","cr")
+ check(request("apply") and #writes==6 and writes[6].fields=="","Number selection wrote unrelated raid settings")
+ local numbered=profiles.decode(writes[6].layout)
+ check(numbered.groupAnchor=="cr" and profiles.preset(numbered,43).columns==4 and profiles.preset(numbered,72).columns==5,
+  "Changing the raid group number lost the selected anchor or another layout")
+ h.restore()
+end
+
+-- Reorder a single column without changing the roster between profile edits.
+for _,pack in ipairs({"modern","gamepad"}) do
+ local state={available=1,in_raid=1,in_zone=1,display_revision=1,raid_count=8,
+  settings={enabled=1,clickable=1,group_sort=0,pet_width=0,pet_height=12,columns=1,rows=12},
+  rows={{name="Zulu",group=2,class_id=2},{name="echo",group=0,class_id=1},
+   {name="Bravo",group=12,class_id=12},{name="alpha",group=2,class_id=3},
+   {name="Delta",group=1,class_id=2},{name="charlie",group=1,class_id=4},
+   {name="Foxtrot",group=0,class_id=6},{name="baker",group=12,class_id=1}}}
+ for i,row in ipairs(state.rows) do row.spawn_id,row.incarnation=i,"1" end
+ local revision,profile=0,""
+ local h=Host.new(root,pack,check,{
+  raidbar_flags=function()return (revision<<4)|7 end,
+  raidbars=function(op)if op=="state" then return state elseif op=="presentation" then return profile end end,
+ })
+ local y,positions
+ ui.SetCursorScreenPos=function(_,top)y=top end
+ ui.InvisibleButton=function(id)
+  local i=tonumber(id:match("^##raidactor:(%d+):"))
+  if i then positions[i]=y end
+ end
+ h.load("raidbars.lua")
+ local function order(layout,expected)
+  revision,profile,positions=revision+1,"RP1|"..layout,{}
+  h.frame("Bastion Raid Bars")
+  local last=-1
+  for _,i in ipairs(expected) do
+   check(positions[i] and positions[i]>last,pack.." misplaced member "..i.." for "..layout)
+   last=positions[i]
+  end
+ end
+ local strip="l=0|p=strip|o=strip,sort:"
+ order(strip.."name",{4,8,3,6,5,2,7,1})
+ order(strip.."group",{6,5,4,1,8,3,2,7})
+ order(strip.."class",{8,2,5,1,4,6,7,3})
+ local byType={4,8,2,5,7,1,3,6}
+ order(strip.."roles",byType)
+ order("l=1|sort=roles",byType)
+ order("l=0|p=default|o=default,columns:1,sort:roles",{5,6,4,1,8,3,2,7})
+ order(strip.."roster",{1,2,3,4,5,6,7,8})
+ h.restore()
+end
+
+-- A three-column grid can mix subgroups. Numbers follow the server's group
+-- assignment, independently of the member's position in the grid.
+for _,pack in ipairs({"modern","gamepad"}) do
+ local state={available=1,in_zone=1,in_raid=1,raid_count=13,display_revision=1,rows={},
+  settings={enabled=1,clickable=1,group_sort=1,pet_width=72,pet_height=21}}
+ for i=1,13 do
+  state.rows[i]={name="Member"..i,group=13-i,spawn_id=i,incarnation="1",health_known=1,health=90}
+ end
+ state.rows[1].pets={{name="Pet",group=12,pet=1,spawn_id=14,incarnation="1"}}
+ state.rows[14]={name="Other pet",group=3,pet=1,spawn_id=15,incarnation="1"}
+ local profile,revision
+ local h=Host.new(root,pack,check,{
+  raidbar_flags=function()return (revision<<4)|7 end,
+  raidbars=function(op)if op=="state" then return state elseif op=="presentation" then return profile end end,
+ })
+ local x,y,cards,digits,total
+ ui.SetCursorScreenPos=function(a,b)x,y=a,b end
+ ui.InvisibleButton=function(id,w,hh)
+  local i=tonumber(id:match("^##raidactor:(%d+):"))
+  if i then cards[i]={x=x,y=y,w=w,h=hh} end
+ end
+ ui.DrawText=function(tx,ty,_,_,_,_,value,font)
+  local n=tonumber(value)
+  if n then digits[n]={x=tx,y=ty,font=font};total=total+1 end
+ end
+ h.load("raidbars.lua")
+ for i,anchor in ipairs({"off","tl","cl","bl","tr","cr","br","off"}) do
+  revision,profile=i,"RP1|l=0|p=flat|o=flat,columns:3,height:40"..(anchor=="off" and "" or "|g="..anchor)
+  cards,digits,total={},{},0
+  h.frame("Bastion Raid Bars")
+  check(#cards==15 and total==(anchor=="off" and 0 or 12),pack.." wrong number of labels at "..anchor)
+  local scale=pack=="gamepad" and 2/3 or 1
+  check(math.abs(cards[1].w-104*scale)<.01 and math.abs(cards[1].h-40*scale)<.01
+   and math.abs(cards[14].w-72*scale)<.01 and math.abs(cards[14].h-21*scale)<.01
+   and cards[15].w==cards[14].w and cards[15].h==cards[14].h,pack.." ignored the separate or nested pet dimensions")
+  if anchor~="off" then
+   for group=1,12 do
+    local card,digit=cards[13-group],digits[group]
+    check(digit and digit.x>=card.x and digit.x<card.x+card.w and digit.y>=card.y and digit.y+digit.font<=card.y+card.h+1,
+     pack.." group "..group.." was missing or drawn on another card")
+    local vertical=(digit.y+digit.font/2-card.y)/card.h
+    local level=vertical<.4 and "t" or vertical>.6 and "b" or "c"
+    local side=digit.x<card.x+card.w/2 and "l" or "r"
+    check(level..side==anchor,pack.." misplaced raid number at "..anchor)
+   end
+  end
+ end
  h.restore()
 end
 
