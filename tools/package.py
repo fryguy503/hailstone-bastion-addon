@@ -52,6 +52,6 @@ with tempfile.TemporaryDirectory(prefix='bastion-package-', dir=build) as tempor
     subprocess.run([sys.executable, str(tool), '--name', 'bastion', '--kind', 'plugin',
         '--version', version, '--min-client', a.min_client, '--author', 'Fryguy',
         '--description', 'Bastion server tools, settings, raid bars and encounter displays.',
-        '--caps', caps, '--required-tlos', 'none', '--suggested-tlos', 'Me,Window,Spell',
+        '--caps', caps, '--required-tlos', 'none', '--suggested-tlos', 'Me,Window,Spell,Group',
         '--platform', f'{a.platform}={stage}', '--out', str(a.out.resolve())], check=True)
 print(f'Staged Bastion {version}. Sign and verify the manifest before copying it to the repository root.')

@@ -1,6 +1,8 @@
 # Bastion validation
 
-## Personal and shared mark bars
+## 1.7.0
+
+### Personal and shared mark bars
 
 - All 48 Windows x64 add-on suites passed. The two mark test programs also passed
   under Clang AddressSanitizer and UndefinedBehaviorSanitizer. Coverage includes
@@ -12,7 +14,7 @@
   no packet. A shared click emitted one request and drew only after a simulated
   server response. Live server delivery and physical controllers remain untested.
 
-## Personal marks
+### Personal marks
 
 - All 46 Windows x64 add-on suites passed, including both UI packs, the command hook,
   assignment and removal, stale spawn IDs, and hosts without overlay support.

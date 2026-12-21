@@ -1,13 +1,13 @@
 hailstone-addon 1
 name bastion
 kind plugin
-version 1.6.0
+version 1.7.0
 min_client 0.7.5-bastion.5
 author Fryguy
 description Bastion server tools, settings, raid bars and encounter displays.
 caps read,commands,target,actions,move,chat,events,ui,packets,extend,login
 required_tlos none
-suggested_tlos Me,Window,Spell
-package windows-x64 1265188 552d1451e8294d3871e6d3bca2e609e6b57890a8889de98b6c94b572746df5f4 https://github.com/fryguy503/hailstone-bastion-addon/releases/download/v1.6.0/bastion-1.6.0-windows-x64.zip
+suggested_tlos Me,Window,Spell,Group
+package windows-x64 1281455 0972a13c12d52b3486b81be12d2e0f9dc7a90a43c61f9b561453c1fba4002740 https://github.com/fryguy503/hailstone-bastion-addon/releases/download/v1.7.0/bastion-1.7.0-windows-x64.zip
 key 2beed064163fe514a6399f4f83d604efb144c1b1e54487792af5a5de60f6437c
-signature fb231c0975c951b48c9041139977932c3df8054405e500917e92ee44caf92a6a462bc6e1205b0114493bd9f6c2045a797e423150ac29a2f1013687bd0cd2a500
+signature 035b7b359f6c0d6db0969937e7a3f38f65ac16671bacca3069af77470be2b2fad36d20eaa6d555571673798a3af7a5654a2082ed424cc718d2aa1536a1a9d502

@@ -1,6 +1,6 @@
 # Changes
 
-## Unreleased
+## 1.7.0
 
 - Use `/pmark bar` for a draggable row of private icons and `/smark bar` for a
   separate cyan row for group and raid leaders, main assists and delegated raid markers.
