@@ -1,6 +1,6 @@
 # Changes
 
-## Unreleased
+## 1.5.0
 
 - **Raid group number** puts a member's subgroup on the left or right edge of the
   card. **Member order** now offers Group, Class, Type and Alphabetical in Modern

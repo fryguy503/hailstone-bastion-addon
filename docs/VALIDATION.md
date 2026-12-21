@@ -1,6 +1,6 @@
 # Bastion validation
 
-## Unreleased
+## 1.5.0
 
 - All 45 Windows x64 add-on suites passed. Modern and Gamepad tests checked all six
   number positions, groups 1–12, unassigned members, pets, saved settings, and Group,
