@@ -1,0 +1,99 @@
+name: macOS arm64 add-on packages
+
+on:
+  push:
+    branches: [build/addons-mac-arm64-170]
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    if: github.repository == 'fryguy503/hailstone-bastion-addon'
+    runs-on: macos-15
+    timeout-minutes: 15
+    env:
+      MACOSX_DEPLOYMENT_TARGET: '13.3'
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Bastion 1.7.0
+        uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0
+        with:
+          ref: 29cbdb208d4ea2c46c22b409346e1a7725f8ee67
+          path: bastion
+          persist-credentials: false
+      - name: UI Pack Native Preview 3
+        uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0
+        with:
+          repository: fryguy503/hailstone-ui-pack-native
+          ref: 3a250f53c911aee3fb04f2c689c876c021270174
+          path: native
+          persist-credentials: false
+      - name: Matching plugin SDK
+        uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0
+        with:
+          repository: projecthailstone/hailstone-client
+          ref: a8600167d22c6a333ebddbc36ac01a4bdcbbbb55
+          path: client
+          sparse-checkout: sdk
+          persist-credentials: false
+      - name: Dear ImGui 1.93.0
+        uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0
+        with:
+          repository: ocornut/imgui
+          ref: c1aaac65e896a45f81f47a4d68f9959e0f86c859
+          path: imgui
+          persist-credentials: false
+      - name: Fetch fast_float 8.0.2 for older Apple libc++
+        uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0
+        with:
+          repository: fastfloat/fast_float
+          ref: 50a80a73ab2ab256ba1c3bf86923ddd8b4202bc7
+          path: fast_float
+          persist-credentials: false
+      - name: Use portable floating-point parsing on macOS 13.3
+        run: |
+          mkdir dist
+          cp fast_float/LICENSE-MIT dist/fast_float-LICENSE.txt
+          # The deployment target lacks floating-point std::from_chars.
+          # These two files each contain only one call, for a float and a double.
+          for src in bastion/src/waypoint.cpp native/health_column.cpp; do
+            sed -i '' 's/std::from_chars(/fast_float::from_chars(/g' "$src"
+            printf '#include <fast_float/fast_float.h>\n' > "$src.tmp"
+            cat "$src" >> "$src.tmp"
+            mv "$src.tmp" "$src"
+          done
+      - name: Build Bastion
+        run: |
+          cmake -S bastion -B build -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=OFF \
+            -DCMAKE_OSX_ARCHITECTURES=arm64 -DCMAKE_OSX_DEPLOYMENT_TARGET="$MACOSX_DEPLOYMENT_TARGET" \
+            -DCMAKE_CXX_FLAGS="-isystem $PWD/fast_float/include"
+          cmake --build build --target bastion --parallel 4
+          cp build/bastion.dylib dist/
+      - name: Build UI Pack Native
+        run: |
+          clang++ -arch arm64 -std=c++20 -O2 -DNDEBUG -DIMGUI_DISABLE_OBSOLETE_FUNCTIONS \
+            -fvisibility=hidden -fvisibility-inlines-hidden -dynamiclib \
+            -install_name @rpath/ui-pack-native.dylib -Iclient/sdk -Iimgui \
+            -isystem fast_float/include \
+            native/health_column.cpp native/retained_draw.cpp \
+            imgui/imgui{,_draw,_tables,_widgets}.cpp -o dist/ui-pack-native.dylib
+      - name: Ad-hoc sign Apple silicon binaries and record the final Bastion digest
+        run: |
+          for lib in dist/*.dylib; do
+            codesign --force --sign - --timestamp=none "$lib"
+            codesign --verify --strict "$lib"
+            file "$lib"
+            otool -L "$lib"
+            shasum -a 256 "$lib"
+          done
+          cmake -Dlibrary="$PWD/dist/bastion.dylib" -Dversion="$(cat bastion/VERSION)" \
+            -P bastion/tools/write_version.cmake
+      - uses: actions/upload-artifact@bbbca2ddaa5d8feaa63e36b76fdaad77386f024f
+        with:
+          name: macos-arm64-addons
+          path: dist/
+          if-no-files-found: error
+          retention-days: 5
