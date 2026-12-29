@@ -1,5 +1,17 @@
 # Bastion validation
 
+## 1.8.0
+
+- All 48 Windows test suites passed with the new host UI. All 17 Lua suites
+  also passed with the older 1.32 UI API. Coverage includes management
+  shortcuts, modifier changes, keyboard activation, simulation, click-through,
+  pets, stale members and ordinary targeting and context menus.
+- A separate native ImGui test ran the two packs' row handlers with a mock
+  server. It checked selection, management, assigning a mouse shortcut to a
+  hotbar during a click and exactly one cast to the intended player.
+- This UI-only package retains the released 1.7.0 Windows x64 and macOS arm64
+  libraries. No live server, macOS runtime or physical controller was tested.
+
 ## 1.7.0
 
 ### Personal and shared mark bars

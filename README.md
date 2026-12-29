@@ -4,7 +4,8 @@ A standalone Bastion addon with native Hailstone Lua windows for Modern and Game
 Open **`/bastion`** for tools, character settings, and the searchable server command catalog.
 `/citadel` and `/cit` remain compatible aliases.
 
-Bastion 1.7.0 supports Bastion Hailstone 0.7.5-bastion.5 or newer.
+Bastion 1.8.0 supports Bastion Hailstone 0.7.5-bastion.5 or newer.
+This UI update keeps the 1.7.0 native libraries. Binary details still show 1.7.0.
 The integrated Modern HUD and Design panel require 0.7.6-bastion.3 or a client with the same managed-frame API.
 
 Bastion uses Hailstone's server add-on services,
@@ -62,6 +63,18 @@ See the [parity review](docs/PARITY.md) for gaps found, the [validation report](
 and the [integrity integration guide](docs/INTEGRITY.md) for DLL allowlist approval and the optional newer server protocol.
 The [performance review](docs/PERFORMANCE.md) records the map-stall fix, hidden-window work,
 measured costs and remaining live acceptance limits.
+
+## Click casting
+
+On clients with `hs.UI.spells.ClickCastFrame`, open **Character → Click Casting**
+or type `/clickcast`. Enable raid casting and bind a memorized beneficial
+single-target spell. Hover over a live player's health bar to preview the spell.
+Press and release on the same player to cast. A rejected cast consumes the click.
+
+With raid management enabled, Shift, Ctrl or Alt plus left click keeps its
+management action. Use another shortcut such as Shift + Ctrl + left click.
+Pets, simulation, layout editing and click-through mode never cast. Older
+clients retain normal targeting and context menus.
 
 ## Useful commands
 
@@ -335,6 +348,13 @@ Sign and verify `release/hailstone-addon.txt` using the existing Bastion add-on 
 Copy the verified manifest to the source root. Approve the measured DLL on the server
 before publishing the manifest and ZIP together as a stable GitHub release tagged
 `vMAJOR.MINOR.PATCH`. The minimum client version tracks Hailstone independently.
+
+For a UI-only update, keep each platform's native library and licenses from
+the previous verified release. Check the previous signature and package hashes,
+stage the changed Lua and documentation files, and run `tools/make_addon.py`
+with both platform directories. Verify that each native library is byte-for-byte
+unchanged before signing. Report the native version separately from the package
+version. A new native build still requires its own receipt and approval.
 
 ## Acceptance limits
 

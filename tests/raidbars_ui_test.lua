@@ -761,6 +761,99 @@ for _,pack in ipairs({"modern","gamepad"})do
  h.restore()
 end
 
+-- Run the actual overlay against separate press, hold and release frames. The
+-- client decides whether a binding exists and whether this gesture belongs to it.
+local function castInput(pack,hud)
+ local s={enabled=1,clickable=1,edit=0,clickthrough=0,group_sort=1,show_all=1,
+  pet_width=0,pet_height=12,manage=0,rows=12,columns=6}
+ local member={name="Cleric",group=1,spawn_id=2,incarnation="9007199254740993",health_known=1,health=82,
+  pets={{name="Pet",pet=1,spawn_id=8,incarnation="80"}}}
+ local state={available=1,in_zone=1,in_raid=1,roster_revision="4",settings=s,
+  rows={member,{name="Away",group=2,spawn_id=0,incarnation="0"}}}
+ local calls={}
+ local h=Host.new(root,pack,check,{raidbars=function(op,...)
+  if op=="state" or op=="status" then return state end
+  if op=="presentation" then return "" end
+  if op=="set" then return {ok=1} end -- Edit mode saves window geometry.
+  calls[#calls+1]={op,...};return {ok=1}
+ end})
+ local id="##raidactor:2:9007199254740993"
+ local current,over,edge,button,mask,reply,scratch
+ local routed,popups=0,0
+ local function cast(raid,name,spawn,incarnation,into)
+  check(current==id and raid==true and name==member.name and spawn==member.spawn_id
+   and incarnation==member.incarnation,"Cast input lost the live member, button or exact incarnation")
+  check(type(into)=="table" and (not scratch or into==scratch),"Cast preview table was not reused")
+  scratch=into
+  routed=routed+1
+  if not reply then return end -- no capability or no matching shortcut
+  if reply=="release" then return true end
+  into.button,into.mods,into.name,into.member=button,mask,"Ward",name
+  into.cast,into.mana,into.distance,into.range,into.icon=1750,36,24,100,12
+  into.reason=reply=="blocked" and "Out of range" or ""
+  return reply~="hover",into
+ end
+ hs={UI=setmetatable({spells={ClickCastFrame=cast}},{__index=hs.UI})}
+ ui.Mouse.Right,ui.Mouse.Middle=1,2
+ local hit=ui.InvisibleButton
+ ui.InvisibleButton=function(item,...)
+  current=item
+  return hit(item,...) or item==over and edge=="up" and button==0
+ end
+ ui.IsItemHovered=function()return current==over end
+ ui.IsItemActive=function()return current==id and button==0 and (edge=="down" or edge=="hold") end
+ ui.IsItemClicked=function(b)return current==over and edge=="down" and button==b end
+ ui.IsMouseClicked=function(b)return button==b and edge=="down" end
+ ui.IsMouseDown=function(b)return button==b and (edge=="down" or edge=="hold") end
+ ui.IsMouseReleased=function(b)return button==b and edge=="up" end
+ ui.BeginPopupContextItem=function()
+  if current==over and ui.IsMouseReleased(ui.Mouse.Right) then popups=popups+1 end
+  return false
+ end
+ h.load("raidbars.lua")
+ local function paint(event,b,mods,response,row)
+  current,over,edge,button,mask,reply=nil,row or id,event,b,mods,response
+  h.io.shift,h.io.ctrl,h.io.alt=mods&1~=0,mods&2~=0,mods&4~=0
+  h.frame(hud)
+  return table.concat(h.tooltips," ")
+ end
+ local tip=paint("hover",0,1,"hover")
+ check(tip:find("Ward",1,true) and tip:find(member.name,1,true) and #calls==0,"Missing cast preview or hover acted")
+ paint("down",0,1,"taken");paint("hold",0,1,"release","");paint("up",0,1,"release")
+ tip=paint("down",1,2,"blocked")
+ check(tip:find("Out of range",1,true),"Rejected cast hid the reason")
+ paint("up",1,0,"release")
+ check(routed==6 and #calls==0 and popups==0,"A consumed cast also targeted or opened a popup")
+ paint("down",0,1);paint("up",0,1)
+ paint("down",1,0);paint("up",1,0)
+ check(#calls==1 and calls[1][1]=="select" and popups==1,"Unavailable casting broke targeting or the menu")
+ local before=routed
+ for _,key in ipairs({"edit","clickable","clickthrough"}) do
+  s[key]=1-s[key]
+  paint("hover",0,1,"hover")
+  s[key]=1-s[key]
+ end
+ paint("hover",0,1,"hover","##raidactor:8:80")
+ check(h.rendered["##raidactor:8:80"],"Missing pet hit region")
+ paint("hover",0,1,"hover","##raidactor:0:0:Away")
+ check(h.rendered["##raidactor:0:0:Away"],"Missing offline member hit region")
+ check(routed==before,"Disabled frame, pet or offline member reached cast input")
+ s.manage=1
+ paint("down",0,1,"taken");paint("hold",0,1,"taken");paint("up",0,1,"release")
+ check(#calls==2 and calls[2][1]=="action" and calls[2][4]==2,"Shift+Left no longer promotes")
+ paint("down",0,2,"taken");paint("up",0,0,"release")
+ paint("down",0,1,"taken");paint("hold",0,0,"taken");paint("up",0,1,"release")
+ check(routed==before and #calls==2,"A canceled management shortcut cast or targeted")
+ paint("down",0,3,"taken");paint("up",0,1,"release")
+ paint("down",1,1,"taken");paint("up",1,1,"release")
+ paint("down",3,4,"taken");paint("up",3,4,"release")
+ check(routed==before+6 and #calls==2 and popups==1,"Management stole a cast or its release")
+ h.buttons[id]=true
+ paint("pad",0,0,nil,"")
+ check(routed==before+6 and #calls==3 and calls[3][1]=="select","Keyboard or controller activation entered mouse casting")
+ h.restore()
+end
+
 for _,pack in ipairs({"modern","gamepad"}) do
  local hud,settings="Bastion Raid Bars","Bastion Raid Bar Settings"
  local tray,overlay="Raid simulation###rb-simulation","Bastion raid bars###bastionraidbars"
@@ -797,6 +890,7 @@ for _,pack in ipairs({"modern","gamepad"}) do
    sections["addon.preview"](nil,nil,nil,{serial=1,sample="Full party",scale=1,settings={}})
   end
  end
+ hs={UI=setmetatable({spells={ClickCastFrame=function()error("Simulation forwarded a cast")end}},{__index=hs.UI})}
  h.load("raidbars.lua")
  local function start()
   BASTION_UI.raidbars=true
@@ -819,11 +913,11 @@ for _,pack in ipairs({"modern","gamepad"}) do
  h.buttons["##raidactor:1:sample1"]=true
  h.popups["##raidmenu:Longhealername:1"]=true
  h.selects["Target##raidmenu:Longhealername"]=true
- h.io.ctrl=true
+ h.io.ctrl,h.hover=true,true
  h.frame(hud)
  check(not next(writes) and reads==before and not h.rendered["Target##raidmenu:Longhealername"],
   "Idle simulation polled the roster or let a fake member receive an action")
- h.io.ctrl=false
+ h.io.ctrl,h.hover=false,false
  h.combos["Members##rb-live-preview"]=true
  for _,choice in ipairs({{12,172},{36,126},{72,110},{24,138}}) do
   h.selects[choice[1].."##rb-preview"]=true
@@ -890,6 +984,7 @@ for _,pack in ipairs({"modern","gamepad"}) do
  h.frame(hud)
  check(not h.windowFlags[tray] and not h.windowFlags[overlay],"Sample came back after leaving the raid")
  h.restore()
+ castInput(pack,hud)
 end
 
 for _,pack in ipairs({"modern","gamepad"}) do

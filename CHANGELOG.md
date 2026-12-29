@@ -1,5 +1,11 @@
 # Changes
 
+## 1.8.0
+
+- Use the character's native click casting shortcuts on live raid members in Modern and Gamepad. Open **Character → Click Casting** on a supporting client.
+- Preview spells on hover and show why a cast is unavailable. Keep management shortcuts and ordinary target and menu clicks.
+- Retain the 1.7.0 native libraries, permissions and minimum client. Older clients continue to use the existing controls.
+
 ## 1.7.0
 
 - Use `/pmark bar` for a draggable row of private icons and `/smark bar` for a

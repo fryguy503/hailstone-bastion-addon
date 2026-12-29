@@ -265,6 +265,36 @@ local function compactCaption(data,row,available,appearance,font)
  return data.compact
 end
 
+local spells=hs and hs.UI and hs.UI.spells
+local castFrame=spells and spells.ClickCastFrame
+local preview={}
+local buttons={[0]="Left","Right","Middle","Mouse 4","Mouse 5"}
+
+-- Management owns single-modifier left clicks through release, even if
+-- a modifier changes. Other buttons still use the character's bindings.
+local function reserved(io)
+ return (io.ctrl and 1 or 0)+(io.alt and 1 or 0)+(io.shift and 1 or 0)==1
+end
+local function clickCast(row,id,manage)
+ if manage and press and press.id==id and reserved(press) then
+  local io=ui.GetIO()
+  if press.ctrl~=io.ctrl or press.alt~=io.alt or press.shift~=io.shift then press.cancelled=true end
+  return
+ end
+ local used,info=castFrame(true,row.name,row.spawn_id,row.incarnation,preview)
+ if used and press and press.id==id then press.cancelled=true end
+ if manage and info and info.button==ui.Mouse.Left and reserved(ui.GetIO()) then info=nil end
+ return used,info
+end
+local function castTip(info)
+ local mods=info.mods
+ local key=(mods&1~=0 and "Shift + " or "")..(mods&2~=0 and "Ctrl + " or "")..
+  (mods&4~=0 and "Alt + " or "")..buttons[info.button]
+ local stats=string.format("%g s  ·  %d mana",info.cast/1000,info.mana)
+ if info.distance>=0 then stats=stats..string.format("  ·  %.0f units",info.distance) end
+ ui.SetTooltip(info.name.."  →  "..info.member.."\n"..key.."\n"..stats..(info.reason~="" and "\n"..info.reason or ""))
+end
+
 local function interact(p,state,tile,hp,x,y,w,h,readiness,enabled,tooltips)
  if not (enabled or tooltips) then return false end
  local row,data=tile.row,tile.paint
@@ -286,11 +316,18 @@ local function interact(p,state,tile,hp,x,y,w,h,readiness,enabled,tooltips)
   return hovered
  end
  if state.simulation then state.simulation.dragItem();return false end
- if clicked(data.button,hit,enabled,pet) and not manageClick(p,state,row,ui.GetIO()) and data.online then
+ local selected=clicked(data.button,hit,enabled,pet)
+ local hovered=ui.IsItemHovered()
+ local used,info
+ if castFrame and enabled and row.pet~=1 and data.online and row.name and live(row)
+  and (hovered or ui.IsItemActive()) then
+  used,info=clickCast(row,data.button,state.settings.manage==1)
+ end
+ if selected and not used and not manageClick(p,state,row,ui.GetIO()) and data.online then
   target(p,state,row,pet and pet.row)
  end
- local hovered=ui.IsItemHovered()
- if enabled then menu(p,state,row,data.menu) end
+ if enabled and not used then menu(p,state,row,data.menu) end
+ if tooltips and hovered and info then castTip(info);return enabled end
  if tooltips and hovered then ui.SetTooltip(data.label..(row.pet==1 and " (pet)"or " - group "..(row.group or 0))..
   (hp~=127 and ""or "\nNo current health observation").."\nMana/endurance are shown only when received."..
   (readiness and "\nReady Check: "..Ready.detail(readiness)or "")..

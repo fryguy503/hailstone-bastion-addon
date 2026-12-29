@@ -39,6 +39,7 @@ function H.new(root,pack,check,plugin)
   BeginPopupContextItem=function(label)return h.popups[label]==true end,EndPopup=noop,
   CalcTextSize=function(value)return #tostring(value)*7,h.textHeight or 14 end,IsItemHovered=function()return h.hover end,
   SetTooltip=function(value)h.tooltips[#h.tooltips+1]=value end,IsMouseDown=function()return false end,
+  IsItemActive=function()return false end,
   ProgressBar=function(value,width,height,label)check(value>=0 and value<=1,"Invalid resource fraction");h.bars[#h.bars+1]={value=value,width=width,height=height,label=label}end,
   DrawLine=noop,DrawRect=noop,DrawRectFilled=function(_,_,_,_,r,g,b,a)
    if r==.055 and g==.08 and b==.11 and a==.95 then h.readyBadges=h.readyBadges+1 end
